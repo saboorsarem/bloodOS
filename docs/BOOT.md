@@ -96,7 +96,7 @@ ok - bloodOS kernel booted in QEMU and printed the banner
 
 ## What is NOT real yet
 
-- The IDT holds only the timer vector (32); there is no general exception/interrupt handling and no preemptive scheduler. A PIT timer at ~100 Hz increments a tick counter exposed in the shell's `status`.
+- The IDT holds only the timer vector (32); there is no general exception/interrupt handling and no preemptive scheduler. A PIT timer increments a tick counter exposed in the shell's `status`.
 - No isolated address spaces or privilege separation: kernel code runs in ring 0 with
   identity-mapped pages.
 - No process model, filesystem, block device or shell in the kernel yet (those remain

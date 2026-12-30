@@ -42,7 +42,7 @@ fn print_help() needs { Console } {
 fn print_status() needs { Console } {
     out("bloodOS kernel: phase-2 boot image\n")
     out("mode:           ring 0, identity-mapped 1 GiB, single CPU\n")
-    out("timer:          PIT 100 Hz via IDT vector 32 (irq0)\n")
+    out("timer:          PIT timer on IDT vector 32 (irq0)\n")
     out("ticks:          ")
     out_u64(Console.ticks())
     out("\n")
