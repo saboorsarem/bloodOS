@@ -2,7 +2,7 @@
 
 **A phased, pure-Blood operating-system project. Phase 1 is in progress: a pure-Blood userspace core plus testable kernel-adjacent prototypes — it is not a kernel and it does not boot.**
 
-bloodOS is an attempt to build an operating system in [Blood](https://github.com/anomalyco/blood) 0.0.26 and nothing else: no C, no Rust, no TypeScript, no Node, no FFI. Phase 0 shipped the userspace utility layer (v0.1.0). Phase 1, unreleased and in progress, adds the layer an OS runtime would actually sit on — an in-memory VFS abstraction, a process table, host configuration facts, a shell/pipeline mode — plus userspace prototypes of kernel-shaped pieces (allocator, ring buffer, round-robin scheduler, syscall dispatch). It says out loud what the toolchain cannot do yet.
+bloodOS is an attempt to build an operating system in [Blood](https://github.com/anomalyco/blood) 0.0.26 and nothing else: no C, no Rust, no TypeScript, no Node, no FFI. v0.1.0 is the Phase 0 release (userspace utilities, 13 VM tests, prepared from the Phase 0 commit `aa91d75`). Phase 1 — unreleased and on `main` only — adds the layer an OS runtime would actually sit on — an in-memory VFS abstraction, a process table, host configuration facts, a shell/pipeline mode — plus userspace prototypes of kernel-shaped pieces (allocator, ring buffer, round-robin scheduler, syscall dispatch). It says out loud what the toolchain cannot do yet.
 
 ```
 $ bloodos info
@@ -20,7 +20,7 @@ kernel        none: Phase 1 runs as a normal process on the host OS
 
 | | |
 |---|---|
-| Stage | **Phase 1 (unreleased, in progress)** — userspace core + prototype layer; v0.1.0 was the shipped Phase 0 |
+| Stage | **Phase 1 on `main` (unreleased, in progress)** — userspace core + prototype layer; **v0.1.0 is the Phase 0 release** (held for the public flip) |
 | Runs as | a normal process on Linux (or any host Blood targets) |
 | Kernel | none. No bootloader, no image, no syscall ABI of our own |
 | Language | Blood 0.0.26 only — 100 % of `src/` is `.blood` |
@@ -32,13 +32,13 @@ If you were looking for a bootable operating system today, this is not it. The [
 
 ## What is real today
 
-**Phase 0 (v0.1.0):**
+**Phase 0 — the v0.1.0 release (13 VM tests, tag target `aa91d75`):**
 - A working CLI, `bloodos`, built from pure Blood sources that runs as a native binary.
 - Six library modules with VM tests: `paths`, `args`, `envx`, `fileops`, `procinfo`, `version`.
 - Commands: `version`, `info`, `env`, `path`, `stat`, `ls`, `cat`, `wc`, `help`.
 - Global options: `-h/--help`, `-V/--version`, `-o/--output <file>`.
 
-**Phase 1 (in progress, unreleased):**
+**Phase 1 — on `main`, unreleased (not part of v0.1.0):**
 - Userspace core modules: `vfs` (in-memory VFS abstraction), `proctable` (process table), `sysinfo` (host/config facts), `shell` (script tokenizer, pipelines).
 - Kernel-adjacent prototypes, testable on the host: `allocs` (first-fit allocator with coalescing), `ringbuf` (fixed-capacity byte ring), `schedsim` (round-robin scheduler simulation), `syscallsim` (syscall dispatch table simulation).
 - Commands: `sysinfo`, `vfs demo`, `proc demo`, `alloc-sim`, `sched-sim`, `syscall-sim`, `ring-sim`, `shell [script]`, `grep <needle>`, `count`, and `-c/--command '<script>'` for pipelines.
@@ -135,7 +135,7 @@ CHANGELOG.md          release history
 
 | Phase | Goal | State |
 |---|---|---|
-| 0 | Userspace utilities and the library layer | **shipped in v0.1.0** |
+| 0 | Userspace utilities and the library layer | **the v0.1.0 release** — 13 VM tests; tag on the Phase 0 commit `aa91d75` |
 | 1 | Userspace core, VFS/process/model layer and kernel-adjacent prototypes | **in progress (unreleased)** — prototypes are userspace simulations; real kernel boot still blocked |
 | 2 | Drivers and subsystems (timer, interrupts, filesystem, scheduler) | blocked on toolchain (see GAP_ANALYSIS.md) |
 | 3 | Linux ABI compatibility | not started |

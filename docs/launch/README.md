@@ -25,7 +25,8 @@ Every asset in this folder follows the same rules:
 - [ ] The publish phrase has been given by the repository owner.
 - [ ] `blood check`, `blood lint src/`, `blood test --engine vm --all-reaching` and `tests/integration.sh` are green on the default branch.
 - [ ] The repo visibility is flipped to public **after** the phrase, not before.
-- [ ] A `v0.1.0` tag and release are created with the Phase 0 wording below.
+- [ ] A `v0.1.0` tag and release are created against the **Phase 0 commit** `aa91d75` (not `main`), using `docs/launch/v0.1.0-release-notes.md` and marked pre-release.
+- [ ] `main` (Phase 1, unreleased) is not tagged and not described as part of v0.1.0.
 - [ ] The X post is published with the repository link.
 - [ ] README hero is live on the public repo.
 

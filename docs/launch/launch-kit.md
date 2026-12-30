@@ -77,9 +77,10 @@ The full list, with what each future Blood release needs to add, is in
 ## v0.1.0 pre-release notes (copy-ready, NOT published)
 
 Title: `bloodOS v0.1.0 — Phase 0 (experimental)`
-Tag: `v0.1.0` · target `main` · check **Set as a pre-release** · do **not** check "latest".
+Tag: `v0.1.0` → commit `aa91d75` (the Phase 0 tree) · check **Set as a pre-release** · do **not** check "latest".
+Do **not** tag `main`: `main` contains unreleased Phase 1 work that is not part of v0.1.0.
 
-Body:
+Body (also stored as `docs/launch/v0.1.0-release-notes.md` for `--notes-file`):
 
 ```markdown
 **bloodOS v0.1.0 — Phase 0 (experimental)**
@@ -121,8 +122,9 @@ Run only after the owner sends exactly `publish bloodOS at 2027-01-01 00:00:00`.
    `gh run list -R saboorsarem/bloodOS --limit 1 --json conclusion --jq '.[0].conclusion'` → `success`.
 3. Flip visibility to public:
    `gh repo edit saboorsarem/bloodOS --visibility public --accept-visibility-change-consequences`.
-4. Publish the v0.1.0 pre-release with the notes above (target `main`, pre-release flag):
-   `gh release create v0.1.0 -R saboorsarem/bloodOS --target main --title "bloodOS v0.1.0 — Phase 0 (experimental)" --notes-file <release-notes-file> --prerelease`.
+4. Publish the v0.1.0 pre-release against the **Phase 0 commit** `aa91d75` (not `main`):
+   `gh release create v0.1.0 aa91d75 -R saboorsarem/bloodOS --title "bloodOS v0.1.0 — Phase 0 (experimental)" --notes-file docs/launch/v0.1.0-release-notes.md --prerelease`.
+   This creates tag `v0.1.0` at `aa91d75`; `main` stays ahead with Phase 1 unreleased.
 5. Post on X from `x-post.md` (thread of three; link `https://github.com/saboorsarem/bloodOS`).
    Do not alter the "not a kernel" claim.
 6. Post-flip check: open the repo and `docs/launch/` links in a logged-out browser; confirm
