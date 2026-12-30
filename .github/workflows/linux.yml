@@ -57,11 +57,3 @@ jobs:
 
       - name: Integration test
         run: bash tests/integration.sh ./bloodos
-
-      - name: Upload Linux binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: bloodos-linux-x86_64
-          path: bloodos
-          if-no-files-found: error
-          retention-days: 14
