@@ -74,11 +74,58 @@ The full list, with what each future Blood release needs to add, is in
 
 ---
 
+## v0.1.0 pre-release notes (copy-ready, NOT published)
+
+Title: `bloodOS v0.1.0 — Phase 0 (experimental)`
+Tag: `v0.1.0` · target `main` · check **Set as a pre-release** · do **not** check "latest".
+
+Body:
+
+```markdown
+**bloodOS v0.1.0 — Phase 0 (experimental)**
+
+The first milestone of bloodOS: the pure-Blood userspace layer that later phases will
+build on. Written in Blood 0.0.26 only — no C, no Rust, no TypeScript, no Node, no FFI.
+
+**This is not a kernel and it does not boot.** `bloodos info` prints `kernel        none`
+on purpose. A bootable image is Phase 1 and is blocked on the Blood toolchain; see
+GAP_ANALYSIS.md for exactly what is missing.
+
+### What's in this release
+
+- `bloodos` CLI: `version`, `info`, `env`, `path` (join/dirname/basename/ext/stem/normalize),
+  `stat`, `ls`, `cat`, `wc`, `help`; flags `-h/--help`, `-V/--version`, `-o/--output <file>`.
+- Six library modules with VM tests: `paths`, `args`, `envx`, `fileops`, `procinfo`, `version`.
+- 13 VM tests passing; `blood check` and `blood lint src/` clean.
+- Linux CI: check, lint, VM tests, native build, shell integration suite.
+
+### What's next / what's blocked
+
+- Phase 1: boot entry, physical memory, serial console — blocked on a freestanding target
+  and inline assembly in Blood.
+- Phase 2: interrupts, timer, keyboard, heap, in-memory filesystem.
+- Phase 3: Linux ABI compatibility.
+- Full list: GAP_ANALYSIS.md · coverage map: docs/SYSCALLS.md · roadmap: docs/ROADMAP.md.
+
+Licence: MIT (original bloodOS code only; no Linux kernel code is included).
+```
+
+---
+
 ## Launch-day checklist (owner only)
 
+Run only after the owner sends exactly `publish bloodOS at 2027-01-01 00:00:00`.
+
 1. Confirm the exact phrase has been sent: `publish bloodOS at 2027-01-01 00:00:00`.
-2. Verify CI is green on `main` (check, lint, VM tests, build, integration).
-3. Change repository visibility: Settings → General → Danger Zone → Change visibility → Public.
-4. Publish the v0.1.0 release with `CHANGELOG.md` v0.1.0 notes; mark it **pre-release**.
-5. Send the X post above; do not alter the "not a kernel" claim.
-6. Do not create a v1.0 tag or any "bootable" claim.
+2. Verify CI is green on `main` (check, lint, VM tests, build, integration):
+   `gh run list -R saboorsarem/bloodOS --limit 1 --json conclusion --jq '.[0].conclusion'` → `success`.
+3. Flip visibility to public:
+   `gh repo edit saboorsarem/bloodOS --visibility public --accept-visibility-change-consequences`.
+4. Publish the v0.1.0 pre-release with the notes above (target `main`, pre-release flag):
+   `gh release create v0.1.0 -R saboorsarem/bloodOS --target main --title "bloodOS v0.1.0 — Phase 0 (experimental)" --notes-file <release-notes-file> --prerelease`.
+5. Post on X from `x-post.md` (thread of three; link `https://github.com/saboorsarem/bloodOS`).
+   Do not alter the "not a kernel" claim.
+6. Post-flip check: open the repo and `docs/launch/` links in a logged-out browser; confirm
+   `bloodos info`, README hero, and every relative link render. Pin the repo on the owner's
+   GitHub profile if desired (`gh api -X PUT user/pinned_repositories/...` or via profile UI).
+7. Do **not** create a v1.0 tag or any "bootable" / "kernel shipped" claim.
