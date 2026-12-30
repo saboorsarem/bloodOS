@@ -174,29 +174,29 @@ fn cmd_vfs(rest: Vec<str>) -> str fails { AppError } {
         fail AppError.Usage { text: "usage: bloodos vfs demo" }
     }
     let fs = bloodos.vfs.new()
-    let _ = bloodos.vfs.write(mut fs, "/etc/motd", "welcome to bloodOS\\n") catch { e => fail vfs_error_text(e) }
-    let _ = bloodos.vfs.write(mut fs, "/etc/hosts", "127.0.0.1 localhost\\n") catch { e => fail vfs_error_text(e) }
-    let _ = bloodos.vfs.write(mut fs, "/var/log/boot.log", "boot ok\\n") catch { e => fail vfs_error_text(e) }
+    let _ = bloodos.vfs.write(mut fs, "/etc/motd", "welcome to bloodOS\n") catch { e => fail vfs_error_text(e) }
+    let _ = bloodos.vfs.write(mut fs, "/etc/hosts", "127.0.0.1 localhost\n") catch { e => fail vfs_error_text(e) }
+    let _ = bloodos.vfs.write(mut fs, "/var/log/boot.log", "boot ok\n") catch { e => fail vfs_error_text(e) }
     let _ = bloodos.vfs.mkdir(mut fs, "/boot") catch { e => fail vfs_error_text(e) }
-    let out = "vfs demo (in-memory; not a kernel filesystem)\\n"
+    let out = "vfs demo (in-memory; not a kernel filesystem)\n"
     out.push("ls / -> ")
     for e in bloodos.vfs.children(fs, "/") {
         out.push(bloodos.paths.basename(e.path))
         out.push("/ ")
     }
-    out.push("\\n")
+    out.push("\n")
     out.push("ls /etc -> ")
     for e in bloodos.vfs.children(fs, "/etc") {
         out.push(bloodos.paths.basename(e.path))
         out.push(" ")
     }
-    out.push("\\n")
+    out.push("\n")
     let motd = bloodos.vfs.read(fs, "/etc/motd")
-    if motd is .Some(text) { out.push("cat /etc/motd -> ${text.trim()}\\n") }
+    if motd is .Some(text) { out.push("cat /etc/motd -> ${text.trim()}\n") }
     let _ = bloodos.vfs.remove(mut fs, "/var") catch { e => fail vfs_error_text(e) }
-    out.push("rm /var -> ok\\n")
-    out.push("after: nodes ${bloodos.vfs.count(fs)} files ${bloodos.vfs.file_count(fs)} dirs ${bloodos.vfs.dir_count(fs)} bytes ${bloodos.vfs.total_bytes(fs)}\\n")
-    out.push("checks: exists /etc/motd ${bloodos.vfs.exists(fs, "/etc/motd")} is_dir /etc ${bloodos.vfs.is_dir(fs, "/etc")}\\n")
+    out.push("rm /var -> ok\n")
+    out.push("after: nodes ${bloodos.vfs.count(fs)} files ${bloodos.vfs.file_count(fs)} dirs ${bloodos.vfs.dir_count(fs)} bytes ${bloodos.vfs.total_bytes(fs)}\n")
+    out.push("checks: exists /etc/motd ${bloodos.vfs.exists(fs, "/etc/motd")} is_dir /etc ${bloodos.vfs.is_dir(fs, "/etc")}\n")
     out
 }
 
@@ -210,31 +210,31 @@ fn cmd_proc(rest: Vec<str>) -> str fails { AppError } {
     let worker = bloodos.proctable.spawn(mut t, "worker", init, "/var")
     let _ = bloodos.proctable.set_state(mut t, sh, move bloodos.proctable.ProcState.Running)
     let _ = bloodos.proctable.exit(mut t, worker)
-    let out = "proc demo (userspace process table; not a kernel scheduler)\\n"
+    let out = "proc demo (userspace process table; not a kernel scheduler)\n"
     for p in bloodos.proctable.all(t) {
-        out.push("pid ${p.pid} ppid ${p.ppid} state ${bloodos.proctable.state_name(p.state)} cwd ${p.cwd} name ${p.name}\\n")
+        out.push("pid ${p.pid} ppid ${p.ppid} state ${bloodos.proctable.state_name(p.state)} cwd ${p.cwd} name ${p.name}\n")
     }
-    out.push("total ${bloodos.proctable.len(t)} alive ${bloodos.proctable.alive(t)} children_of_init ${bloodos.proctable.children(t, init).len()}\\n")
-    if bloodos.proctable.get(t, sh) is .Some(p) { out.push("get ${sh} -> ${p.name} ${bloodos.proctable.state_name(p.state)}\\n") }
+    out.push("total ${bloodos.proctable.len(t)} alive ${bloodos.proctable.alive(t)} children_of_init ${bloodos.proctable.children(t, init).len()}\n")
+    if bloodos.proctable.get(t, sh) is .Some(p) { out.push("get ${sh} -> ${p.name} ${bloodos.proctable.state_name(p.state)}\n") }
     let reaped = bloodos.proctable.reap(mut t, worker)
-    out.push("reap ${worker} -> ${reaped}; remaining ${bloodos.proctable.len(t)}\\n")
+    out.push("reap ${worker} -> ${reaped}; remaining ${bloodos.proctable.len(t)}\n")
     out
 }
 
 fn cmd_alloc_sim() -> str fails { AppError } {
     let a = bloodos.allocs.new(64)
-    let out = "alloc-sim arena=64\\n"
+    let out = "alloc-sim arena=64\n"
     let p1 = match bloodos.allocs.alloc(mut a, 16) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
-    out.push("alloc 16 -> ${p1}\\n")
+    out.push("alloc 16 -> ${p1}\n")
     let p2 = match bloodos.allocs.alloc(mut a, 8) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
-    out.push("alloc 8 -> ${p2}\\n")
+    out.push("alloc 8 -> ${p2}\n")
     let p3 = match bloodos.allocs.alloc(mut a, 24) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
-    out.push("alloc 24 -> ${p3}\\n")
+    out.push("alloc 24 -> ${p3}\n")
     let _ = bloodos.allocs.free(mut a, p2)
-    out.push("free ${p2} -> ok\\n")
+    out.push("free ${p2} -> ok\n")
     let p4 = match bloodos.allocs.alloc(mut a, 8) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
-    out.push("alloc 8 -> ${p4}\\n")
-    out.push("used ${bloodos.allocs.used_bytes(a)} free ${bloodos.allocs.free_bytes(a)} blocks ${bloodos.allocs.block_count(a)} free_blocks ${bloodos.allocs.free_block_count(a)} largest_free ${bloodos.allocs.largest_free(a)} consistent ${bloodos.allocs.is_consistent(a)}\\n")
+    out.push("alloc 8 -> ${p4}\n")
+    out.push("used ${bloodos.allocs.used_bytes(a)} free ${bloodos.allocs.free_bytes(a)} blocks ${bloodos.allocs.block_count(a)} free_blocks ${bloodos.allocs.free_block_count(a)} largest_free ${bloodos.allocs.largest_free(a)} consistent ${bloodos.allocs.is_consistent(a)}\n")
     out
 }
 
@@ -257,11 +257,11 @@ fn cmd_sched_sim(rest: Vec<str>) -> str fails { AppError } {
         let _ = bloodos.schedsim.add(mut s, "task${i + 1}", works[i])
     }
     let order = bloodos.schedsim.run_to_completion(mut s)
-    let out = "sched-sim quantum ${bloodos.schedsim.quantum_of(s)} tasks ${bloodos.schedsim.task_count(s)} pending ${bloodos.schedsim.pending_work(s)}\\n"
+    let out = "sched-sim quantum ${bloodos.schedsim.quantum_of(s)} tasks ${bloodos.schedsim.task_count(s)} pending ${bloodos.schedsim.pending_work(s)}\n"
     for entry in order {
-        out.push("finish pid ${entry.0} at tick ${entry.1}\\n")
+        out.push("finish pid ${entry.0} at tick ${entry.1}\n")
     }
-    out.push("total ticks ${bloodos.schedsim.tick(s)}\\n")
+    out.push("total ticks ${bloodos.schedsim.tick(s)}\n")
     out
 }
 
@@ -285,41 +285,41 @@ fn cmd_ring_sim() -> str {
 
 fn cmd_syscall_sim() -> str {
     let k = bloodos.syscallsim.new(16)
-    let fed = bloodos.syscallsim.feed(mut k, "hi\\n")
-    let out = "syscall-sim (dispatch table simulation; no kernel ABI)\\n"
-    out.push("feed ${fed} bytes -> ok\\n")
+    let fed = bloodos.syscallsim.feed(mut k, "hi\n")
+    let out = "syscall-sim (dispatch table simulation; no kernel ABI)\n"
+    out.push("feed ${fed} bytes -> ok\n")
     let r1 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_GETPID, 0, 0, 0)
-    out.push("${bloodos.syscallsim.syscall_name(bloodos.syscallsim.SYS_GETPID)} -> ${resp_text(r1)}\\n")
+    out.push("${bloodos.syscallsim.syscall_name(bloodos.syscallsim.SYS_GETPID)} -> ${resp_text(r1)}\n")
     let r2 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_OPENAT, 0, 0, 0)
-    out.push("openat -> ${resp_text(r2)}\\n")
+    out.push("openat -> ${resp_text(r2)}\n")
     let r3 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_WRITE, 1, 5, 0)
-    out.push("write fd 1 len 5 -> ${resp_text(r3)}\\n")
+    out.push("write fd 1 len 5 -> ${resp_text(r3)}\n")
     let r4 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_READ, 0, 8, 0)
-    out.push("read fd 0 len 8 -> ${resp_text(r4)}\\n")
+    out.push("read fd 0 len 8 -> ${resp_text(r4)}\n")
     let r5 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_CLOCK_GETTIME, 0, 0, 0)
-    out.push("clock_gettime -> ${resp_text(r5)}\\n")
+    out.push("clock_gettime -> ${resp_text(r5)}\n")
     let r6 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_CLOSE, 3, 0, 0)
-    out.push("close fd 3 -> ${resp_text(r6)}\\n")
+    out.push("close fd 3 -> ${resp_text(r6)}\n")
     let r7 = bloodos.syscallsim.dispatch(mut k, 999, 0, 0, 0)
-    out.push("unknown 999 -> ${resp_text(r7)}\\n")
+    out.push("unknown 999 -> ${resp_text(r7)}\n")
     let r8 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_EXIT, 0, 0, 0)
-    out.push("exit -> ${resp_text(r8)}\\n")
-    out.push("calls ${bloodos.syscallsim.calls(k)} writes ${bloodos.syscallsim.writes(k)} open_fds ${bloodos.syscallsim.open_fds(k)} exited ${bloodos.syscallsim.is_exited(k)}\\n")
+    out.push("exit -> ${resp_text(r8)}\n")
+    out.push("calls ${bloodos.syscallsim.calls(k)} writes ${bloodos.syscallsim.writes(k)} open_fds ${bloodos.syscallsim.open_fds(k)} exited ${bloodos.syscallsim.is_exited(k)}\n")
     out
 }
 
 fn cmd_sysinfo() -> str needs { std.sys.Env, std.sys.Clock } {
     let info = bloodos.sysinfo.snapshot()
-    let out = "sysinfo (host facts; no kernel)\\n"
-    out.push("os            ${info.os}\\n")
-    out.push("cwd           ${info.cwd}\\n")
-    out.push("home          ${info.home}\\n")
-    out.push("shell         ${info.shell}\\n")
-    out.push("tmpdir        ${info.tmpdir}\\n")
-    out.push("env entries   ${info.env_count}\\n")
-    out.push("path entries  ${info.path_entries}\\n")
-    out.push("unix time     ${info.unix_time}\\n")
-    out.push("kernel        none: Phase 1 is userspace on the host OS\\n")
+    let out = "sysinfo (host facts; no kernel)\n"
+    out.push("os            ${info.os}\n")
+    out.push("cwd           ${info.cwd}\n")
+    out.push("home          ${info.home}\n")
+    out.push("shell         ${info.shell}\n")
+    out.push("tmpdir        ${info.tmpdir}\n")
+    out.push("env entries   ${info.env_count}\n")
+    out.push("path entries  ${info.path_entries}\n")
+    out.push("unix time     ${info.unix_time}\n")
+    out.push("kernel        none: Phase 1 is userspace on the host OS\n")
     out
 }
 
@@ -330,7 +330,7 @@ fn cmd_grep(rest: Vec<str>, input: str) -> str fails { AppError } {
     let out = ""
     for line in bloodos.shell.grep_lines(input, rest[0]) {
         out.push(line)
-        out.push("\\n")
+        out.push("\n")
     }
     out
 }
@@ -341,7 +341,7 @@ fn cmd_count(input: str) -> str {
         let _ = line
         n += 1
     }
-    "${n}\\n"
+    "${n}\n"
 }
 
 fn read_stdin() -> str needs { std.sys.Stdio } fails { AppError } {
@@ -369,7 +369,7 @@ fn run_script(script: str, argv: Vec<str>) -> str needs { std.sys.Clock, std.sys
             input = dispatch(cmd, rest, argv, input)?
         }
         out.push(input)
-        if !input.is_empty() && !input.ends_with("\\n") { out.push("\\n") }
+        if !input.is_empty() && !input.ends_with("\n") { out.push("\n") }
     }
     out
 }
