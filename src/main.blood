@@ -311,6 +311,7 @@ fn cmd_syscall_sim() -> str {
 fn cmd_sysinfo() -> str needs { std.sys.Env, std.sys.Clock } {
     let info = bloodos.sysinfo.snapshot()
     let out = "sysinfo (host facts; no kernel)\n"
+    out.push("stage         ${STAGE_SUMMARY}\n")
     out.push("os            ${info.os}\n")
     out.push("cwd           ${info.cwd}\n")
     out.push("home          ${info.home}\n")
