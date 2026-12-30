@@ -256,8 +256,8 @@ fn cmd_sched_sim(rest: Vec<str>) -> str fails { AppError } {
     for i in 0..works.len() {
         let _ = bloodos.schedsim.add(mut s, "task${i + 1}", works[i])
     }
-    let order = bloodos.schedsim.run_to_completion(mut s)
     let out = "sched-sim quantum ${bloodos.schedsim.quantum_of(s)} tasks ${bloodos.schedsim.task_count(s)} pending ${bloodos.schedsim.pending_work(s)}\n"
+    let order = bloodos.schedsim.run_to_completion(mut s)
     for entry in order {
         out.push("finish pid ${entry.0} at tick ${entry.1}\n")
     }
