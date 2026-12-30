@@ -1,0 +1,7 @@
+Package {
+    name: "bloodos.kernel"
+    entry: "kernel.entry"
+    toolchain: "0.0.28"
+    src: "src"
+    ffi: Ffi { symbols: ["bloodos_entry", "bloodos_serial_puts", "bloodos_qemu_exit", "bloodos_serial_getc"] }
+}

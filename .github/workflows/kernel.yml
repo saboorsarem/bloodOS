@@ -1,0 +1,57 @@
+name: Kernel
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BLOOD_VERSION: 0.0.28
+
+jobs:
+  kernel-boot:
+    name: Kernel x86-64 (check, lint, build, QEMU boot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld qemu-system-x86 curl ca-certificates
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 -o /tmp/install.sh "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh"
+          sh /tmp/install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check and lint kernel package
+        run: |
+          set -euo pipefail
+          cd kernel
+          blood --version
+          blood check
+          blood lint src/
+
+      - name: Build kernel image
+        run: |
+          set -euo pipefail
+          bash tools/build-kernel.sh
+
+      - name: Boot in QEMU
+        run: |
+          set -euo pipefail
+          bash scripts/run-qemu.sh

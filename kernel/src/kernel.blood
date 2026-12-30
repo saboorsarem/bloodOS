@@ -1,0 +1,16 @@
+namespace kernel
+
+extern service Console {
+    fn puts(text: std.ffi.CStr) -> u64 = "bloodos_serial_puts"
+    fn getc() -> i64 = "bloodos_serial_getc"
+    fn exit(code: u64) = "bloodos_qemu_exit"
+}
+
+@export("bloodos_entry")
+pub fn entry() -> u64 {
+    provide { Console } {
+        let _ = Console.puts(c"Hello from bloodOS!")
+        Console.exit(0x10)
+    }
+    0
+}

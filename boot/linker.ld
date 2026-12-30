@@ -1,0 +1,43 @@
+/* Kernel link layout: loaded at the 1 MiB multiboot convention. */
+ENTRY(_start)
+
+SECTIONS
+{
+    . = 1M;
+
+    .boot :
+    {
+        *(.multiboot)
+    }
+
+    .text : ALIGN(4096)
+    {
+        *(.text*)
+    }
+
+    .rodata : ALIGN(4096)
+    {
+        *(.rodata*)
+    }
+
+    .data : ALIGN(4096)
+    {
+        *(.data*)
+    }
+
+    .bss : ALIGN(4096)
+    {
+        __bss_start = .;
+        *(.bss*)
+        *(COMMON)
+        __bss_end = .;
+    }
+
+    /DISCARD/ :
+    {
+        *(.comment)
+        *(.note*)
+        *(.eh_frame*)
+        *(.debug*)
+    }
+}
