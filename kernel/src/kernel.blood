@@ -2,15 +2,134 @@ namespace kernel
 
 extern service Console {
     fn puts(text: std.ffi.CStr) -> u64 = "bloodos_serial_puts"
+    fn write(data: [u8]) -> u64 = "bloodos_serial_write"
     fn getc() -> i64 = "bloodos_serial_getc"
     fn exit(code: u64) = "bloodos_qemu_exit"
+}
+
+fn out(text: str) needs { Console } {
+    let _ = Console.write(text)
+}
+
+fn out_u64(value: u64) needs { Console } {
+    let digits: [u8; 24] = [0; 24]
+    let n = value
+    let i: u64 = 24
+    if n == 0 {
+        digits[23] = 48
+        i = 23
+    } else {
+        while n > 0 {
+            i -= 1
+            digits[i] = 48 + (n % 10).to_u8()
+            n = n / 10
+        }
+    }
+    let _ = Console.write(digits[i..24])
+}
+
+fn print_help() needs { Console } {
+    out("commands:\n")
+    out("  help    this text\n")
+    out("  status  kernel boot state\n")
+    out("  ps      static process model\n")
+    out("  ls      in-memory VFS model\n")
+    out("  echo X  print X\n")
+    out("  halt    stop the kernel (QEMU exit)\n")
+}
+
+fn print_status() needs { Console } {
+    out("bloodOS kernel: phase-2 boot image\n")
+    out("mode:           ring 0, identity-mapped 1 GiB, single CPU\n")
+    out("timer:          not configured (no IDT yet)\n")
+    out("scheduler:      not running (prototype only)\n")
+    out("vfs:            static in-memory model\n")
+    out("processes:      static model (see ps)\n")
+    out("kernel heap:    bump allocator provided by the boot shim\n")
+}
+
+fn print_ps() needs { Console } {
+    out("PID  PPID STATE    NAME\n")
+    out("1    0    running  bloodos-kernel\n")
+    out("2    1    ready    shell\n")
+    out("3    1    ready    worker\n")
+}
+
+fn print_ls() needs { Console } {
+    out("/\n")
+    out("  etc/\n")
+    out("    motd          20 bytes\n")
+    out("  var/\n")
+    out("    log/\n")
+    out("      boot.log    12 bytes\n")
+}
+
+fn handle_line(line: [u8; 96], len: u64) -> bool needs { Console } {
+    let start: u64 = 0
+    while start < len && line[start] == 32 { start += 1 }
+    if start >= len { return true }
+    let c = line[start]
+    // first character selects the command; 'h' needs a second look (help vs halt)
+    if c == 104 {
+        if start + 1 < len && line[start + 1] == 97 {
+            out("halting\n")
+            Console.exit(0x10)
+        }
+        print_help()
+    }
+    else if c == 115 { print_status() }
+    else if c == 112 { print_ps() }
+    else if c == 108 { print_ls() }
+    else if c == 113 {
+        out("halting\n")
+        Console.exit(0x10)
+    }
+    else if c == 101 {
+        out("echo: ")
+        if start + 5 <= len { let _ = Console.write(line[(start + 5)..len]) }
+        out("\n")
+    }
+    else {
+        out("unknown command (try help)\n")
+    }
+    true
+}
+
+fn shell() needs { Console } {
+    let line: [u8; 96] = [0; 96]
+    let len: u64 = 0
+    out("\nbloodOS kernel shell — Phase 2\n")
+    out("type 'help' for commands\n")
+    out("bloodOS> ")
+    let running = true
+    while running {
+        let c = Console.getc()
+        if c < 0 { continue }
+        let ch = c.to_u8()
+        if ch == 13 || ch == 10 {
+            out("\n")
+            running = handle_line(line, len)
+            len = 0
+            if running { out("bloodOS> ") }
+        } else if ch == 8 || ch == 127 {
+            if len > 0 {
+                len -= 1
+                let bs: [u8; 3] = [8, 32, 8]
+                let _ = Console.write(bs)
+            }
+        } else if len < 96 {
+            line[len] = ch
+            len += 1
+            let _ = Console.write(line[(len - 1)..len])
+        }
+    }
 }
 
 @export("bloodos_entry")
 pub fn entry() -> u64 {
     provide { Console } {
         let _ = Console.puts(c"Hello from bloodOS!")
-        Console.exit(0x10)
+        shell()
     }
     0
 }
