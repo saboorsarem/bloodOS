@@ -91,7 +91,7 @@ Because the CLI only ever talks to those services, swapping the host for a kerne
 
 ## Why there is no kernel in this repository
 
-Blood 0.0.26 targets Linux, macOS, Windows and wasm32 and produces binaries linked against the host C library. It has no `no_std` mode, no inline assembly and no way to emit a bare-metal image. A "kernel" written today would either violate the pure-Blood rule (dropping to C or assembler) or be a lie. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the precise list of missing features and [SYSCALLS.md](SYSCALLS.md) for the host calls in use.
+Blood 0.0.28 targets Linux, macOS, Windows and wasm32 and produces binaries linked against the host C library. It has no `no_std` mode, no inline assembly and no way to emit a bare-metal image. A "kernel" written today would either violate the pure-Blood rule (dropping to C or assembler) or be a lie. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the precise list of missing features and [SYSCALLS.md](SYSCALLS.md) for the host calls in use.
 
 ---
 
@@ -172,3 +172,41 @@ process model exists.
 Until Blood can compile a freestanding image with inline assembly and unsafe/volatile
 memory (see [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md)), these stay userspace
 simulations — the tests prove their logic, not a kernel.
+
+
+---
+
+## Phase 2 — kernel image layer (in progress, unreleased)
+
+```
+boot/boot.S  ──►  32-bit multiboot entry
+                    │  zero .bss, identity page tables (2 MiB pages, 1 GiB),
+                    │  PAE + SSE + OSXSAVE/AVX + GDT, ljmp to 64-bit
+                    ▼
+                 64-bit: stack, TLS block (FS base), call boundary init
+                    │
+                    ▼
+boot/shim.c  ──►  bloodos_boot_init()      [serial init]
+                  bloodos_serial_puts/write/getc, bloodos_qemu_exit
+                  minimal libc symbols for the Blood runtime
+                    │
+                    ▼
+kernel/src/kernel.blood  ──►  @export("bloodos_entry")
+                               Console.puts("Hello from bloodOS!")
+                               shell loop: read line → dispatch command
+                               help · status · ps · ls · echo · halt
+```
+
+| File | Layer | Language | Role |
+|---|---|---|---|
+| `boot/boot.S` | hardware boundary | asm | multiboot header, long-mode trampoline, page tables, GDT, TLS base |
+| `boot/shim.c` | hardware boundary | C | COM1 serial, QEMU exit, minimal libc surface |
+| `boot/linker.ld` | link layout | ld script | 1 MiB load address and section order |
+| `kernel/src/kernel.blood` | kernel | Blood | entry, shell, static ps/ls models |
+| `tools/build-kernel.sh` | tooling | shell | Blood staticlib + clang/lld link |
+| `tools/build-iso.sh` | tooling | shell | GRUB multiboot ISO |
+| `scripts/run-qemu.sh` | verification | shell | boots QEMU and drives the shell |
+
+The boundary is intentionally small and documented in [BOOT.md](BOOT.md); kernel
+policy and the shell are Blood. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the
+remaining missing Blood capabilities (inline asm, interrupts, no-alloc mode, syscall ABI).

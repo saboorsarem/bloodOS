@@ -33,6 +33,6 @@ Every asset in this folder follows the same rules:
 ## Release blurb (v0.1.0)
 
 > **bloodOS v0.1.0 — Phase 0.**
-> Pure Blood 0.0.26 userspace utilities: a CLI plus six tested library modules (paths, args, env, file ops, process info, version).
+> Pure Blood 0.0.28 userspace utilities: a CLI plus six tested library modules (paths, args, env, file ops, process info, version).
 > This is **not** a kernel and it does **not** boot. It is the layer a kernel will be built on, and the honest list of what the toolchain still lacks before that can start.
 > MIT licensed. Zero dependencies. No C, no Rust, no FFI.

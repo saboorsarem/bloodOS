@@ -3,7 +3,7 @@
 bloodOS has no syscall table of its own yet. This file lists every host call Phase 0 makes, through which Blood standard-library service, and what that call needs to become in Phase 1–3. Statuses are one of:
 
 - **SUPPORTED** — works today, on a normal host process.
-- **BLOCKED** — cannot be built yet because Blood 0.0.26 lacks the required capability.
+- **BLOCKED** — cannot be built yet because Blood 0.0.28 lacks the required capability.
 - **OUT OF SCOPE** — deliberately not part of bloodOS (at any phase listed).
 
 ## What Phase 0 actually calls
@@ -91,7 +91,7 @@ Grouped by the Linux ABI area, with the honest status for each today.
 
 Three toolchain facts, none of them about design:
 
-1. **No freestanding build.** Blood 0.0.26 emits binaries linked against the host C library; there is no way to produce an image that runs without an OS beneath it, so there is nothing for a syscall handler to run inside.
+1. **No freestanding build.** Blood 0.0.28 emits binaries linked against the host C library; there is no way to produce an image that runs without an OS beneath it, so there is nothing for a syscall handler to run inside.
 2. **No inline assembly.** A syscall entry stub, an interrupt gate and a context switch are assembly-level constructs; pure Blood has no construct for them, and the project will not ship C or assembler to get around that.
 3. **No raw instruction emission.** There is no intrinsic to emit `syscall`, `int 0x80`, `sti`/`cli` or an `iretq`.
 

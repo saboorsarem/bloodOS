@@ -5,6 +5,7 @@ extern service Console {
     fn write(data: [u8]) -> u64 = "bloodos_serial_write"
     fn getc() -> i64 = "bloodos_serial_getc"
     fn exit(code: u64) = "bloodos_qemu_exit"
+    fn ticks() -> u64 = "bloodos_timer_ticks"
 }
 
 fn out(text: str) needs { Console } {
@@ -41,8 +42,11 @@ fn print_help() needs { Console } {
 fn print_status() needs { Console } {
     out("bloodOS kernel: phase-2 boot image\n")
     out("mode:           ring 0, identity-mapped 1 GiB, single CPU\n")
-    out("timer:          not configured (no IDT yet)\n")
-    out("scheduler:      not running (prototype only)\n")
+    out("timer:          PIT 100 Hz via IDT vector 32 (irq0)\n")
+    out("ticks:          ")
+    out_u64(Console.ticks())
+    out("\n")
+    out("scheduler:      not running yet (tick counter only)\n")
     out("vfs:            static in-memory model\n")
     out("processes:      static model (see ps)\n")
     out("kernel heap:    bump allocator provided by the boot shim\n")

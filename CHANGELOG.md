@@ -12,6 +12,17 @@ Phase 0; nothing here is released or tagged until approved.
 
 ### Added
 
+- **Bootable kernel image (Phase 2, in progress):**
+  - `boot/boot.S` + `boot/shim.c` + `boot/linker.ld`: multiboot entry, x86-64
+    long-mode trampoline, COM1 serial, QEMU exit, minimal runtime boundary.
+  - `kernel/` Blood package: `@export("bloodos_entry")` prints
+    `Hello from bloodOS!` and runs a serial shell (`help`, `status`, `ps`, `ls`,
+    `echo`, `halt`).
+  - `tools/build-kernel.sh`, `tools/build-iso.sh`, `scripts/run-qemu.sh`.
+  - CI workflow `.github/workflows/kernel.yml` builds and boots the ISO in QEMU with
+    a scripted shell session.
+  - `docs/BOOT.md` documents the boot path and the boundary.
+
 - **Userspace core modules** with VM tests:
   - `bloodos.vfs` — in-memory VFS abstraction: `Vfs`, `Entry`, `NodeKind`, `mkdir`,
     `write`, `read`, `remove`, `children`, `exists`, `is_dir`, `count`, `file_count`,

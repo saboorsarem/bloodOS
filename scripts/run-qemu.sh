@@ -81,6 +81,11 @@ need() {
 need "Hello from bloodOS!"
 need "commands:"
 need "phase-2 boot image"
+need "PIT 100 Hz via IDT vector 32"
+if ! grep -Eq 'ticks: +[1-9][0-9]*' "$LOG"; then
+  echo "FAIL: timer tick counter did not advance" >&2
+  exit 1
+fi
 need "bloodos-kernel"
 need "motd"
 need "echo: hi"

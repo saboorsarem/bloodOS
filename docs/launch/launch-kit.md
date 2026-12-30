@@ -44,7 +44,7 @@ Character count is within a single post. Keep the "not a kernel" line — it is 
 
 ### What's real today (v0.1.0, Phase 0)
 
-- A working `bloodos` binary built from 100 % Blood 0.0.26 sources.
+- A working `bloodos` binary built from 100 % Blood 0.0.28 sources.
 - Nine commands: `version`, `info`, `env`, `path`, `stat`, `ls`, `cat`, `wc`, `help`.
 - Six library modules with 13 VM tests, all passing; `blood check` and `blood lint` clean.
 - Linux CI that type-checks, lints, tests, builds and runs a shell integration suite.
@@ -61,7 +61,7 @@ Character count is within a single post. Keep the "not a kernel" line — it is 
 
 ### What's blocked
 
-Blood 0.0.26 cannot yet express what an OS kernel requires:
+Blood 0.0.28 cannot yet express what an OS kernel requires:
 
 - **No freestanding / bare-metal target** — only Linux, macOS, Windows and wasm32.
 - **No inline assembly** — no boot stubs, descriptor-table loads, or `syscall` entry.
@@ -86,7 +86,7 @@ Body (also stored as `docs/launch/v0.1.0-release-notes.md` for `--notes-file`):
 **bloodOS v0.1.0 — Phase 0 (experimental)**
 
 The first milestone of bloodOS: the pure-Blood userspace layer that later phases will
-build on. Written in Blood 0.0.26 only — no C, no Rust, no TypeScript, no Node, no FFI.
+build on. Written in Blood 0.0.28 only — no C, no Rust, no TypeScript, no Node, no FFI.
 
 **This is not a kernel and it does not boot.** `bloodos info` prints `kernel        none`
 on purpose. A bootable image is Phase 1 and is blocked on the Blood toolchain; see

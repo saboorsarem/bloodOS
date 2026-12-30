@@ -135,3 +135,28 @@ long_mode_start:
 hang:
     hlt
     jmp hang
+
+/* Timer interrupt entry (vector 32 = irq0 via PIC remap). Saves caller-saved
+ * registers, calls the C tick handler, restores and returns from interrupt. */
+.global isr_timer
+isr_timer:
+    push %rax
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    call bloodos_timer_isr
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rax
+    iretq

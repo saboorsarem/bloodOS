@@ -3,5 +3,5 @@ namespace bloodos
 pub const VERSION: str = "0.1.0"
 pub const STAGE: str = "phase-1-dev"
 pub const STAGE_SUMMARY: str = "Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel"
-pub const TOOLCHAIN: str = "Blood 0.0.26"
+pub const TOOLCHAIN: str = "Blood 0.0.28"
 pub const LICENSE: str = "MIT"

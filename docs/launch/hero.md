@@ -32,7 +32,7 @@ Phase 0 ships a pure-Blood CLI and six tested library modules — and says out l
 | | |
 |---|---|
 | Phase | 0 — userspace utilities |
-| Language | Blood 0.0.26, 100 % |
+| Language | Blood 0.0.28, 100 % |
 | Dependencies | 0 |
 | VM tests | 13 / 13 passing |
 | Kernel | none — documented, not hidden |

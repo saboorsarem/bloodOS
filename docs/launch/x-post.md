@@ -6,7 +6,7 @@ Post length: under 280 characters per post, thread of three.
 
 > New Year with New Operating System.
 >
-> bloodOS Phase 0 is out: a pure-Blood 0.0.26 userspace layer — a CLI + 6 tested library modules, zero dependencies, no C, no FFI.
+> bloodOS Phase 0 is out: a pure-Blood 0.0.28 userspace layer — a CLI + 6 tested library modules, zero dependencies, no C, no FFI.
 >
 > It is **not** a kernel and it does not boot. That is the point, and the gaps are documented.
 
@@ -16,7 +16,7 @@ Post length: under 280 characters per post, thread of three.
 >
 > What's next: Phase 1 — boot, memory, serial console.
 >
-> What's blocked: Blood 0.0.26 has no freestanding target and no inline assembly.
+> What's blocked: Blood 0.0.28 has no freestanding target and no inline assembly.
 
 ## Post 3
 
@@ -28,7 +28,7 @@ Post length: under 280 characters per post, thread of three.
 
 ## Single-post alt (fits one post)
 
-> bloodOS Phase 0: an operating-system project that starts with the userspace layer, in pure Blood 0.0.26 — CLI, 6 tested modules, zero deps, no C, no FFI.
+> bloodOS Phase 0: an operating-system project that starts with the userspace layer, in pure Blood 0.0.28 — CLI, 6 tested modules, zero deps, no C, no FFI.
 > Not a kernel. Does not boot. The gap analysis says exactly why: no freestanding target, no inline asm.
 
 ## Notes for the day

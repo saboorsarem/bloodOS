@@ -66,7 +66,7 @@ interfaces before the hardware layer exists.
 
 What is needed before any boot code can be written:
 
-| Need | Why | Status in Blood 0.0.26 |
+| Need | Why | Status in Blood 0.0.28 |
 |---|---|---|
 | A freestanding target | the output cannot link libc or start a runtime at boot | BLOCKED — targets are Linux, macOS, Windows, wasm32 only |
 | Inline assembly | boot entry stubs, `lgdt`, `lidt`, register saves | BLOCKED — no `asm` construct |
@@ -131,3 +131,26 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 - Graphics stacks, networking stacks and package management before Phase 3 is met.
 - Any claim of "operating system" in the bootable sense until Phase 1's exit criterion is demonstrated.
 - C, Rust, TypeScript, Node or FFI in the source tree. The project is pure Blood; if Blood cannot express something, it is recorded as a gap.
+
+
+---
+
+## Phase 2 — status update (bootable kernel image)
+
+**Delivered on `main` (unreleased):**
+- A real x86-64 kernel image that boots in QEMU via a GRUB multiboot ISO:
+  `boot/boot.S` (long-mode trampoline), `boot/shim.c` (serial + minimal runtime
+  boundary), `kernel/src/kernel.blood` (Blood kernel entry + serial shell).
+- Serial shell commands: `help`, `status`, `ps`, `ls`, `echo`, `halt`.
+- CI job `Kernel x86-64 (check, lint, build, QEMU boot)` builds the image, builds the
+  ISO, boots it in QEMU, drives the shell over serial and requires exit code 33 from
+  the kernel's `halt`.
+
+**Not yet delivered (still blocked / static):**
+- IDT, PIT/timer interrupt, preemptive round-robin scheduler.
+- Per-process address spaces and capability/quota enforcement (models only).
+- In-memory VFS inside the kernel (currently static `ls` output) and NVMe/persistent FS.
+- SMP bring-up.
+
+**Exit criterion:** a booted kernel whose shell reports real timer ticks and switches
+between two runnable kernel tasks. **Partially met — boot and shell only.**

@@ -26,7 +26,7 @@ device. Nothing in this document is a simulation unless it says so.
 ## Boot sequence
 
 ```
-QEMU (multiboot loader)
+GRUB2 (multiboot loader, from bloodos.iso)
    │  loads kernel.elf at 0x100000, 32-bit protected mode
    ▼
 boot/boot.S : _start (32-bit)
@@ -76,12 +76,15 @@ small and every symbol in it is listed above; no GPL or third-party OS code is u
 
 ## Build and boot locally
 
-Requirements: Blood 0.0.28, clang/lld (LLVM), QEMU (`qemu-system-x86_64`).
+Requirements: Blood 0.0.28, clang/lld (LLVM), QEMU (`qemu-system-x86_64`), and for the ISO: `grub-mkrescue` (package `grub-pc-bin` + `xorriso`).
 
 ```bash
 bash tools/build-kernel.sh
-bash scripts/run-qemu.sh
+bash tools/build-iso.sh
+bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
+
+The boot test drives the serial shell over stdin (`help`, `status`, `ps`, `ls`, `echo hi`, `halt`) and requires the kernel to exit via the QEMU debug-exit device.
 
 Expected output:
 
@@ -93,7 +96,7 @@ ok - bloodOS kernel booted in QEMU and printed the banner
 
 ## What is NOT real yet
 
-- No interrupt descriptor table, no timer interrupt, no preemptive scheduler.
+- The IDT holds only the timer vector (32); there is no general exception/interrupt handling and no preemptive scheduler. A PIT timer at ~100 Hz increments a tick counter exposed in the shell's `status`.
 - No isolated address spaces or privilege separation: kernel code runs in ring 0 with
   identity-mapped pages.
 - No process model, filesystem, block device or shell in the kernel yet (those remain

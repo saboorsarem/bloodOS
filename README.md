@@ -1,14 +1,14 @@
 # bloodOS
 
-**A phased, pure-Blood operating-system project. Phase 1 is in progress: a pure-Blood userspace core plus testable kernel-adjacent prototypes — it is not a kernel and it does not boot.**
+**A phased, pure-Blood operating-system project. Phase 2 now boots a real x86-64 kernel image in QEMU — the Blood kernel prints `Hello from bloodOS!` and runs a serial shell — while the userspace CLI remains separate. There is a PIT timer interrupt and a serial shell; no scheduler, process isolation or block storage yet.**
 
-bloodOS is an attempt to build an operating system in [Blood](https://github.com/anomalyco/blood) 0.0.26 and nothing else: no C, no Rust, no TypeScript, no Node, no FFI. v0.1.0 is the Phase 0 release (userspace utilities, 13 VM tests, prepared from the Phase 0 commit `aa91d75`). Phase 1 — unreleased and on `main` only — adds the layer an OS runtime would actually sit on — an in-memory VFS abstraction, a process table, host configuration facts, a shell/pipeline mode — plus userspace prototypes of kernel-shaped pieces (allocator, ring buffer, round-robin scheduler, syscall dispatch). It says out loud what the toolchain cannot do yet.
+bloodOS is an attempt to build an operating system in [Blood](https://github.com/anomalyco/blood) 0.0.28 and nothing else: no C, no Rust, no TypeScript, no Node, no FFI. v0.1.0 is the Phase 0 release (userspace utilities, 13 VM tests, prepared from the Phase 0 commit `aa91d75`). Phase 2 (in progress) adds a real bootable kernel image: `boot/` (multiboot trampoline + minimal shim), `kernel/` (Blood kernel entry + serial shell) and `tools/` + `scripts/` (build, ISO, QEMU boot test). Phase 1 — unreleased and on `main` only — adds the layer an OS runtime would actually sit on — an in-memory VFS abstraction, a process table, host configuration facts, a shell/pipeline mode — plus userspace prototypes of kernel-shaped pieces (allocator, ring buffer, round-robin scheduler, syscall dispatch). It says out loud what the toolchain cannot do yet.
 
 ```
 $ bloodos info
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.26
+toolchain     Blood 0.0.28
 cwd           /home/you/projects
 argv count    1
 env entries   23
@@ -22,13 +22,13 @@ kernel        none: Phase 1 runs as a normal process on the host OS
 |---|---|
 | Stage | **Phase 1 on `main` (unreleased, in progress)** — userspace core + prototype layer; **v0.1.0 is the Phase 0 release** (held for the public flip) |
 | Runs as | a normal process on Linux (or any host Blood targets) |
-| Kernel | none. No bootloader, no image, no syscall ABI of our own |
-| Language | Blood 0.0.26 only — 100 % of `src/` is `.blood` |
+| Kernel | **bootable x86-64 image** (`build/kernel/kernel.elf`, GRUB ISO): Blood entry + serial shell + PIT timer interrupt; no scheduler/process isolation yet |
+| Language | Blood 0.0.28 only — 100 % of `src/` is `.blood` |
 | Dependencies | none (`blood pkg lock` → `verified dependencies: 0`) |
 | Tests | 48 VM tests + a shell integration suite |
 | Licence | MIT (original bloodOS code only — see [Licence](#licence)) |
 
-If you were looking for a bootable operating system today, this is not it. The [roadmap](docs/ROADMAP.md) shows the path and the [gap analysis](GAP_ANALYSIS.md) explains exactly which Blood features are missing to reach it.
+A bootable x86-64 kernel image exists and is verified in CI with QEMU ([docs/BOOT.md](docs/BOOT.md)). It is not yet a usable OS: there is no interrupt controller, timer, scheduler, protected process model or filesystem driver in the kernel. The [roadmap](docs/ROADMAP.md) shows the path and the [gap analysis](GAP_ANALYSIS.md) explains which Blood features are still missing.
 
 ## What is real today
 
@@ -46,14 +46,14 @@ If you were looking for a bootable operating system today, this is not it. The [
 
 ## What it is not
 
-- It is not a kernel. `bloodos info` prints `kernel        none`, by design.
-- It is not a Linux distribution, not a shell for the host, and not a bootable image.
-- The "scheduler", "allocator", "ring buffer" and "syscall table" are **userspace simulations** that validate data structures and interfaces; they do not run privileged code, do not own memory and do not switch context.
+- The userspace CLI (`bloodos`) is not a kernel and prints `kernel        none`; the kernel image is a separate artifact built from `kernel/`.
+- The kernel is not a Linux distribution and not a usable OS yet: no interrupts, timer, scheduler, process isolation or filesystem drivers.
+- The userspace "scheduler", "allocator", "ring buffer" and "syscall table" modules are **simulations** that validate data structures and interfaces; the kernel shell's `ps`/`ls` output is a static in-kernel model, not a scheduler or VFS.
 - It contains no code from the Linux kernel, no GPL-derived source, and no code from other projects.
 
 ## Quick start
 
-Install Blood 0.0.26 and clone this repository:
+Install Blood 0.0.28 and clone this repository:
 
 ```bash
 git clone https://github.com/saboorsarem/bloodOS.git
@@ -69,6 +69,35 @@ bash tests/integration.sh ./bloodos  # integration suite
 ```
 
 Linking a native binary needs a C toolchain for the final link step (clang 18 was used during development); the Blood sources themselves never call C directly — the standard library wires the host through `std.sys.*` services.
+
+## Boot the kernel (Phase 2)
+
+Requirements: Blood 0.0.28, clang/lld, QEMU, and for the ISO: `grub-mkrescue` (`grub-pc-bin`, `xorriso`).
+
+```bash
+bash tools/build-kernel.sh          # Blood kernel + boot stub + shim -> build/kernel/kernel.elf
+bash tools/build-iso.sh             # GRUB multiboot ISO -> build/kernel/bloodos.iso
+bash scripts/run-qemu.sh            # boots the ISO, drives the serial shell, checks the output
+```
+
+Expected serial output:
+
+```
+[boot] long mode, serial online
+Hello from bloodOS!
+bloodOS kernel shell — Phase 2
+type 'help' for commands
+bloodOS> help
+commands:
+  help    this text
+  status  kernel boot state
+  ps      static process model
+  ls      in-memory VFS model
+  echo X  print X
+  halt    stop the kernel (QEMU exit)
+```
+
+The kernel shell is real (serial input, in-kernel command handling, QEMU exit); its `ps` and `ls` answers are static models until the process table and VFS move into the kernel. See [docs/BOOT.md](docs/BOOT.md) for the boot sequence and the hardware boundary.
 
 ## Commands
 
@@ -102,6 +131,18 @@ Options: `-h, --help`, `-V, --version`, `-o, --output <file>` (write the command
 ## Repository layout
 
 ```
+boot/
+  boot.S              multiboot header + 32→64-bit long-mode trampoline
+  linker.ld           kernel link layout (1 MiB)
+  shim.c              freestanding boundary: serial, QEMU exit, minimal libc
+kernel/
+  package.blood       Blood kernel package (bloodos.kernel)
+  src/kernel.blood    kernel entry + serial shell (help/status/ps/ls/echo/halt)
+tools/
+  build-kernel.sh     Blood staticlib + clang/lld -> kernel.elf
+  build-iso.sh        GRUB multiboot ISO builder
+scripts/
+  run-qemu.sh         QEMU boot + serial shell test
 src/
   main.blood          CLI entry: dispatch, help, error rendering, output redirection, script runner
   version.blood       version, stage, toolchain, licence constants
@@ -124,6 +165,7 @@ docs/
   ROADMAP.md          Phase 0 → Phase 3 with exit criteria
   SYSCALLS.md         host calls used today and what a syscall layer would need
   BUGS.md             known limitations and rough edges
+  BOOT.md             boot sequence, boundary, what is real vs not yet
   launch/             launch copy, kept unpublished until the release flip
 tests/
   integration.sh      shell smoke suite over the built binary
@@ -137,7 +179,7 @@ CHANGELOG.md          release history
 |---|---|---|
 | 0 | Userspace utilities and the library layer | **the v0.1.0 release** — 13 VM tests; tag on the Phase 0 commit `aa91d75` |
 | 1 | Userspace core, VFS/process/model layer and kernel-adjacent prototypes | **in progress (unreleased)** — prototypes are userspace simulations; real kernel boot still blocked |
-| 2 | Drivers and subsystems (timer, interrupts, filesystem, scheduler) | blocked on toolchain (see GAP_ANALYSIS.md) |
+| 2 | Kernel image (boot, shell) → then drivers/subsystems | **bootable kernel image + serial shell shipped on `main` (unreleased)**; interrupts/timer/scheduler/FS still blocked or static |
 | 3 | Linux ABI compatibility | not started |
 
 Details, exit criteria and the blockers for each phase are in [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -146,11 +188,11 @@ Details, exit criteria and the blockers for each phase are in [docs/ROADMAP.md](
 
 Three things still stop a real kernel from starting today, all recorded in [GAP_ANALYSIS.md](GAP_ANALYSIS.md):
 
-1. **No freestanding target.** Blood 0.0.26 compiles for Linux, macOS, Windows and wasm32 and links against the host C library. There is no `no_std` mode and no way to emit a bare-metal image.
+1. **No freestanding target.** Blood 0.0.28 compiles for Linux, macOS, Windows and wasm32 and links against the host C library. There is no `no_std` mode and no way to emit a bare-metal image.
 2. **No inline assembly and no raw syscall instruction.** Kernel entry stubs, page-table setup and interrupt handlers cannot be written in pure Blood today.
 3. **No unsafe/volatile raw memory access, no fixed-address codegen.** The runtime brings an allocator and host I/O; without a freestanding build it cannot sit at an ELF entry point in ring 0.
 
-Phase 1 is the work that is possible before those land: interface-shaped modules and simulations tested in CI, written so later phases can swap the host services for a kernel runtime unchanged.
+Phase 2 boots around those limits with a minimal assembly/C boundary (`boot/`) and the Blood kernel in `kernel/`; real interrupt-driven subsystems still wait on Blood gaining freestanding targets and inline assembly.
 
 ## Licence
 

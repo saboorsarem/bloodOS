@@ -4,7 +4,7 @@ Three sections, in that order, for the launch page and any explanation of bloodO
 
 ## What's real today
 
-- **A working CLI** built from pure Blood 0.0.26 sources: `bloodos version | info | env | path | stat | ls | cat | wc | help`, with `-h/--help`, `-V/--version`, `-o/--output <file>`.
+- **A working CLI** built from pure Blood 0.0.28 sources: `bloodos version | info | env | path | stat | ls | cat | wc | help`, with `-h/--help`, `-V/--version`, `-o/--output <file>`.
 - **Six library modules**, each with VM tests: `paths`, `args`, `envx`, `fileops`, `procinfo`, `version`.
 - **13 VM tests** — `blood test --engine vm --all-reaching` → 13 executed, 13 passed, 0 failed, 0 refused.
 - **A clean toolchain run** — `blood check` → `ok: check`; `blood lint src/` → `ok: 0 lint findings`.
@@ -25,7 +25,7 @@ Each phase has an exit criterion in [../ROADMAP.md](../ROADMAP.md) and is only m
 
 The blockers are toolchain capabilities, not design choices:
 
-1. **No freestanding target.** Blood 0.0.26 targets Linux, macOS, Windows and wasm32 — everything links the host C library and a runtime. No `no_std`, no custom entry point, no bare-metal image.
+1. **No freestanding target.** Blood 0.0.28 targets Linux, macOS, Windows and wasm32 — everything links the host C library and a runtime. No `no_std`, no custom entry point, no bare-metal image.
 2. **No inline assembly.** No boot entry stub, no IDT set-up, no context switch, no `syscall`/`iretq` pair. The project will not ship C or assembler to work around it.
 3. **No raw instruction emission.** Privileged instructions (`lgdt`, `lidt`, `invlpg`, `sti`, `cli`) have no pure-Blood construct.
 4. **No no-allocation code path.** The runtime allocator is always pulled in; an early boot path cannot opt out.

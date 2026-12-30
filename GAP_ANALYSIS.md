@@ -1,14 +1,14 @@
-# Gap analysis — what Blood 0.0.26 can and cannot do for an OS
+# Gap analysis — what Blood 0.0.28 can and cannot do for an OS
 
 This document is the honest ledger between bloodOS' goal (an operating system written
-in pure Blood) and what the Blood 0.0.26 toolchain actually permits today. Every
-"BLOCKED" item below was checked against the 0.0.26 release (compiler, stdlib and
+in pure Blood) and what the Blood 0.0.28 toolchain actually permits today. Every
+"BLOCKED" item below was checked against the 0.0.28 release (compiler, stdlib and
 documented guide) rather than assumed. If a future Blood release adds one of these
 capabilities, the corresponding phase in [docs/ROADMAP.md](docs/ROADMAP.md) unblocks.
 
 ## Summary
 
-| Capability an OS needs | Blood 0.0.26 | Consequence for bloodOS |
+| Capability an OS needs | Blood 0.0.28 | Consequence for bloodOS |
 |---|---|---|
 | Freestanding / bare-metal target | **Missing** — targets are Linux, macOS, Windows and wasm32 only | Phase 1 cannot produce a bootable image |
 | Inline assembly | **Missing** — no `asm` construct in the language | No boot stubs, no IDT/GDT loads, no `syscall`/`iret` emission |
@@ -26,7 +26,7 @@ capabilities, the corresponding phase in [docs/ROADMAP.md](docs/ROADMAP.md) unbl
 
 ## What Phase 0 uses, and why it is enough for now
 
-Blood 0.0.26 can build ordinary native programs on Linux, macOS and Windows. That is
+Blood 0.0.28 can build ordinary native programs on Linux, macOS and Windows. That is
 exactly the surface Phase 0 needs. The delivered modules (`paths`, `args`, `envx`,
 `fileops`, `procinfo`, `version`, CLI `bloodos`) are written 100 % in Blood, use only
 `std.sys.*`, `std.bytes`, `std.os`, `std.fs_ops`, and `std.fs_ops.walk_dir`, and make no
@@ -107,7 +107,7 @@ land in the language, update the table above and move the matching phase from
 
 ## Phase 1 verification — what was tested in userspace, what stays blocked
 
-Phase 1 (unreleased) built the parts of the OS that Blood 0.0.26 can actually
+Phase 1 (unreleased) built the parts of the OS that Blood 0.0.28 can actually
 express and test. Nothing in the gap below was removed; Phase 1 simply filled the
 space between "userspace utilities" and "kernel".
 
@@ -149,3 +149,40 @@ gap stays documented here until a Blood release adds the capability.
 - `schedsim` → real scheduler once a timer interrupt and context switch exist.
 - `syscallsim` → syscall table once `syscall` entry and user-memory access exist.
 - `vfs` / `proctable` → kernel-backed VFS and process table once the kernel owns memory.
+
+
+---
+
+## Phase 2 — boot achieved through a boundary; what remains blocked
+
+A real x86-64 kernel now boots in QEMU and runs a Blood serial shell. It was made
+possible not by Blood gaining a freestanding target, but by a deliberately small
+boundary outside Blood:
+
+- `boot/boot.S`: multiboot header, 1 GiB identity page tables, 32→64-bit long mode,
+  GDT, TLS thread pointer, XSAVE/AVX enable.
+- `boot/shim.c`: COM1 serial, QEMU debug-exit, and the minimal libc surface the Blood
+  runtime expects at link time (`memcpy`, `malloc`, `mmap`, `write`, `_setjmp`, …).
+- `kernel/src/kernel.blood`: the Blood kernel entry (`@export("bloodos_entry")`) plus
+  the serial shell commands (help, status, ps, ls, echo, halt).
+- Blood 0.0.28 is asked for an x86-64 ELF `--emit staticlib`, which is linked with
+  clang/lld at 1 MiB. `std.Unsafe` is not needed by the kernel logic; the extern
+  service boundary (`Console`) is declared through `ffi: Ffi { symbols: [...] }`.
+
+What is still BLOCKED and what Blood would need:
+
+| Need | Status | What remains blocked |
+|---|---|---|
+| Freestanding target (no libc, no runtime) | Missing — worked around with boundary | every future kernel without the shim |
+| Inline assembly / privileged intrinsics | Missing — timer IDT/PIC/PIT done in the boundary | context switch, full exception handling, `syscall` entry |
+| No-allocation runtime mode | Missing — fixed-size arrays used instead | blocking the runtime allocator path in future kernel work |
+| Raw syscall ABI / interrupt hooks | Missing | syscall layer and user-mode processes |
+| Protected address spaces (paging per process) | Missing — kernel runs identity-mapped ring 0 | isolation, capability enforcement |
+| SMP / AP bring-up | Missing — single CPU only | additional cores |
+| Persistent filesystem / block driver (NVMe) | Missing — VFS model is static in-kernel | storage stack |
+
+Worked around today: TLS base setup and AVX-enabling in the boot stub; the runtime
+allocator path is avoided for the kernel shell (no heap allocation in the shell path).
+
+**Next:** IDT + PIT timer + a simple round-robin switch between two kernel loops; then
+move the process table and VFS from static models into real kernel data structures.

@@ -73,12 +73,95 @@ void bloodos_halt(void) {
     for (;;) __asm__ volatile("hlt");
 }
 
+/* --- timer interrupt boundary (IDT + PIC + PIT) -------------------------- */
+
+struct idt_entry {
+    u16 offset_low;
+    u16 selector;
+    u8 ist;
+    u8 attr;
+    u16 offset_mid;
+    u32 offset_high;
+    u32 zero;
+} __attribute__((packed));
+
+struct idt_ptr {
+    u16 limit;
+    u64 base;
+} __attribute__((packed));
+
+static struct idt_entry idt[256];
+static volatile u64 timer_ticks = 0;
+
+extern void isr_timer(void);
+
+static void idt_set_gate(u8 vec, void (*handler)(void)) {
+    u64 addr = (u64)handler;
+    idt[vec].offset_low = (u16)(addr & 0xFFFF);
+    idt[vec].selector = 0x08;
+    idt[vec].ist = 0;
+    idt[vec].attr = 0x8E; /* present, ring 0, 64-bit interrupt gate */
+    idt[vec].offset_mid = (u16)((addr >> 16) & 0xFFFF);
+    idt[vec].offset_high = (u32)(addr >> 32);
+    idt[vec].zero = 0;
+}
+
+void bloodos_timer_isr(void) {
+    timer_ticks++;
+    outb(0x20, 0x20); /* PIC EOI */
+}
+
+u64 bloodos_timer_ticks(void) {
+    return timer_ticks;
+}
+
+static void pic_remap(void) {
+    outb(0x20, 0x11);
+    outb(0xA0, 0x11);
+    outb(0x21, 0x20); /* master: vector 32 */
+    outb(0xA1, 0x28); /* slave: vector 40 */
+    outb(0x21, 0x04);
+    outb(0xA1, 0x02);
+    outb(0x21, 0x01);
+    outb(0xA1, 0x01);
+    outb(0x21, 0x00);
+    outb(0xA1, 0x00);
+}
+
+static void pit_init(void) {
+    u16 divisor = 11932; /* 1193182 Hz / 100 Hz */
+    outb(0x43, 0x36);
+    outb(0x40, (u8)(divisor & 0xFF));
+    outb(0x40, (u8)((divisor >> 8) & 0xFF));
+}
+
+static void timer_init(void) {
+    for (u32 i = 0; i < 256; i++) {
+        idt[i].offset_low = 0;
+        idt[i].selector = 0;
+        idt[i].ist = 0;
+        idt[i].attr = 0;
+        idt[i].offset_mid = 0;
+        idt[i].offset_high = 0;
+        idt[i].zero = 0;
+    }
+    idt_set_gate(32, isr_timer);
+    struct idt_ptr idtr;
+    idtr.limit = (u16)(sizeof(idt) - 1);
+    idtr.base = (u64)&idt[0];
+    __asm__ volatile("lidt %0" : : "m"(idtr));
+    pic_remap();
+    pit_init();
+    __asm__ volatile("sti");
+}
+
 /* Called from the boot stub after the long-mode transition. */
 void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     (void)multiboot_info;
     (void)multiboot_magic;
     serial_init();
     bloodos_serial_write((const u8 *)"[boot] long mode, serial online\n", 32);
+    timer_init();
 }
 
 /* --- minimal libc surface for the Blood runtime --------------------------- */
