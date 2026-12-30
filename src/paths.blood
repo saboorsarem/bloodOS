@@ -1,0 +1,123 @@
+namespace bloodos.paths
+
+/// Longest path this module accepts, in bytes.
+pub const MAX_PATH: u64 = 4096
+
+pub fn is_absolute(path: str) -> bool {
+    path.starts_with("/")
+}
+
+pub fn is_separator(byte: u8) -> bool {
+    byte == '/'
+}
+
+/// Join two path fragments with a single separator between them.
+pub fn join(base: str, child: str) -> str {
+    if base.is_empty() { return child.clone() }
+    if child.is_empty() { return base.clone() }
+    if is_absolute(child) { return child.clone() }
+    let tail = if base.ends_with("/") { base[0..base.len() - 1].clone() } else { base.clone() }
+    if tail.is_empty() { return "/${child}".clone() }
+    "${tail}/${child}".clone()
+}
+
+/// Everything before the last separator, or "." when there is none.
+pub fn dirname(path: str) -> str {
+    let cut: i64 = -1
+    for i in 0..path.len() {
+        if is_separator(path.byte(i)) { cut = i.to_i64() }
+    }
+    if cut < 0 { return "." }
+    if cut == 0 { return "/" }
+    path[0..cut.to_u64()].clone()
+}
+
+/// Everything after the last separator.
+pub fn basename(path: str) -> str {
+    let cut: i64 = -1
+    for i in 0..path.len() {
+        if is_separator(path.byte(i)) { cut = i.to_i64() }
+    }
+    if cut < 0 { return path.clone() }
+    path[(cut + 1).to_u64()..path.len()].clone()
+}
+
+/// The suffix after the last dot of the file name, without the dot.
+/// Empty when the name has no dot or the dot is the first character.
+pub fn extension(path: str) -> str {
+    let name = basename(path)
+    let dot: i64 = -1
+    for i in 0..name.len() {
+        if name.byte(i) == '.' { dot = i.to_i64() }
+    }
+    if dot <= 0 { return "" }
+    name[(dot + 1).to_u64()..name.len()].clone()
+}
+
+/// The file name without its extension.
+pub fn stem(path: str) -> str {
+    let name = basename(path)
+    let dot: i64 = -1
+    for i in 0..name.len() {
+        if name.byte(i) == '.' { dot = i.to_i64() }
+    }
+    if dot <= 0 { return name.clone() }
+    name[0..dot.to_u64()].clone()
+}
+
+pub fn segments(path: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let from: u64 = 0
+    for i in 0..path.len() {
+        if is_separator(path.byte(i)) {
+            if i > from { out.push(path[from..i].clone()) }
+            from = i + 1
+        }
+    }
+    if from < path.len() { out.push(path[from..path.len()].clone()) }
+    out
+}
+
+/// Collapse repeated separators and resolve "." and ".." segments lexically.
+/// Absolute paths keep their leading separator.
+pub fn normalize(path: str) -> str {
+    if path.is_empty() { return "." }
+    let absolute = is_absolute(path)
+    let parts = segments(path)
+    let stack = Vec.new<str>()
+    for part in parts {
+        if part == "." { continue }
+        if part == ".." {
+            if stack.len() > 0 && stack[stack.len() - 1] != ".." {
+                let kept = Vec.new<str>()
+                for i in 0..stack.len() - 1 { kept.push(stack[i].clone()) }
+                stack = kept
+                continue
+            }
+            if absolute { continue }
+            stack.push("..")
+            continue
+        }
+        stack.push(part.clone())
+    }
+    if stack.len() == 0 {
+        if absolute { return "/" }
+        return "."
+    }
+    let body = stack[0].clone()
+    for i in 1..stack.len() {
+        body.push("/")
+        body.push(stack[i])
+    }
+    if absolute { return "/${body}" }
+    body
+}
+
+/// True when `normalize` would leave the path unchanged.
+priv fn is_clean(path: str) -> bool {
+    path == normalize(path)
+}
+
+priv fn has_trailing_separator(path: str) -> bool {
+    path.len() > 1 && path.ends_with("/")
+}

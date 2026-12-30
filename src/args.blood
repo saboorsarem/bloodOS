@@ -1,0 +1,144 @@
+namespace bloodos.args
+
+@derive(Show)
+pub enum ArgError {
+    Unknown { token: str }
+    MissingValue { name: str }
+}
+
+/// One option a command accepts.
+pub struct Spec {
+    pub name: str = ""
+    pub short: str = ""
+    pub takes_value: bool = false
+    pub help: str = ""
+}
+
+/// Result of parsing an argument vector against a list of specs.
+pub struct Parsed {
+    pub flags: Vec<str> = []
+    pub options: Vec<(str, str)> = []
+    pub positionals: Vec<str> = []
+}
+
+pub fn spec(name: str, short: str, takes_value: bool, help: str) -> Spec {
+    Spec { name: name.clone(), short: short.clone(), takes_value: takes_value, help: help.clone() }
+}
+
+fn find(specs: Vec<Spec>, name: str) -> Option<Spec> {
+    for s in specs {
+        if s.name == name { return .Some(s.clone()) }
+        if !s.short.is_empty() && s.short == name { return .Some(s.clone()) }
+    }
+    .None
+}
+
+fn is_long(token: str) -> bool {
+    token.len() > 2 && token.starts_with("--")
+}
+
+fn is_short(token: str) -> bool {
+    token.len() >= 2 && token.starts_with("-") && !token.starts_with("--")
+}
+
+/// Parse `argv` (the arguments after the program name) against `specs`.
+/// `--` ends option parsing: everything after it is positional.
+pub fn parse(argv: Vec<str>, specs: Vec<Spec>) -> Parsed fails { ArgError } {
+    let parsed = Parsed { flags: Vec.new<str>(), options: Vec.new<(str, str)>(), positionals: Vec.new<str>() }
+    let i: u64 = 0
+    let literal = false
+    while i < argv.len() {
+        let token = argv[i]
+        if literal {
+            parsed.positionals.push(token.clone())
+            i += 1
+            continue
+        }
+        if token == "--" {
+            literal = true
+            i += 1
+            continue
+        }
+        if is_long(token) {
+            let body = token[2..token.len()].clone()
+            let eq: i64 = -1
+            for k in 0..body.len() {
+                if body.byte(k) == '=' { eq = k.to_i64() }
+            }
+            if eq > 0 {
+                let name = body[0..eq.to_u64()].clone()
+                let value = body[(eq + 1).to_u64()..body.len()].clone()
+                let found = find(specs, name)
+                if found is .Some(s) {
+                    if !s.takes_value { fail ArgError.Unknown { token: token.clone() } }
+                    parsed.options.push((s.name.clone(), value))
+                    i += 1
+                    continue
+                }
+                fail ArgError.Unknown { token: token.clone() }
+            }
+            let found = find(specs, body)
+            if found is .None { fail ArgError.Unknown { token: token.clone() } }
+            let s = match found { .Some(v) => v, .None => fail ArgError.Unknown { token: token.clone() } }
+            if s.takes_value {
+                if i + 1 >= argv.len() { fail ArgError.MissingValue { name: s.name.clone() } }
+                parsed.options.push((s.name.clone(), argv[i + 1].clone()))
+                i += 2
+                continue
+            }
+            parsed.flags.push(s.name.clone())
+            i += 1
+            continue
+        }
+        if is_short(token) {
+            let body = token[1..token.len()].clone()
+            let found = find(specs, body)
+            if found is .None { fail ArgError.Unknown { token: token.clone() } }
+            let s = match found { .Some(v) => v, .None => fail ArgError.Unknown { token: token.clone() } }
+            if s.takes_value {
+                if i + 1 >= argv.len() { fail ArgError.MissingValue { name: s.name.clone() } }
+                parsed.options.push((s.name.clone(), argv[i + 1].clone()))
+                i += 2
+                continue
+            }
+            parsed.flags.push(s.name.clone())
+            i += 1
+            continue
+        }
+        parsed.positionals.push(token.clone())
+        i += 1
+    }
+    parsed
+}
+
+pub fn has_flag(parsed: Parsed, name: str) -> bool {
+    for f in parsed.flags {
+        if f == name { return true }
+    }
+    false
+}
+
+pub fn option(parsed: Parsed, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for entry in parsed.options {
+        if entry.0 == name { found = .Some(entry.1.clone()) }
+    }
+    found
+}
+
+/// Render a spec list as a help block, aligned on the longest name.
+pub fn usage_text(title: str, specs: Vec<Spec>) -> str {
+    let out = "${title}\n"
+    let width: u64 = 22
+    for s in specs {
+        let left = if s.short.is_empty() { "    --${s.name}" } else { "-${s.short}, --${s.name}" }
+        let label = if s.takes_value { "${left} <value>" } else { left }
+        out.push("  ")
+        out.push(label)
+        let pad = if label.len() < width { width - label.len() } else { 1 }
+        for _ in 0..pad { out.push(" ") }
+        out.push(s.help)
+        out.push("\n")
+    }
+    out
+}

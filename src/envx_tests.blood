@@ -1,0 +1,9 @@
+namespace bloodos.envx
+
+test "splits NAME=VALUE lines at the first equals sign" {
+    assert split_assignment("PATH=/usr/bin") is .Some(v) && v.0 == "PATH" && v.1 == "/usr/bin"
+    assert split_assignment("A=b=c") is .Some(v) && v.0 == "A" && v.1 == "b=c"
+    assert split_assignment("EMPTY=") is .Some(v) && v.1 == ""
+    assert !(split_assignment("NOEQUALS") is .Some(_))
+    assert !(split_assignment("=leading") is .Some(_))
+}

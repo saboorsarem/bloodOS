@@ -1,0 +1,51 @@
+namespace bloodos.paths
+
+test "joins paths with one separator" {
+    assert join("/etc", "bloodos") == "/etc/bloodos"
+    assert join("/etc/", "bloodos") == "/etc/bloodos"
+    assert join("a", "b") == "a/b"
+    assert join("/", "bin") == "/bin"
+    assert join("base", "") == "base"
+    assert join("", "child") == "child"
+    assert join("/x", "/abs") == "/abs"
+}
+
+test "splits names and directories" {
+    assert dirname("/etc/bloodos/main.blood") == "/etc/bloodos"
+    assert dirname("/main.blood") == "/"
+    assert dirname("main.blood") == "."
+    assert basename("/etc/bloodos/main.blood") == "main.blood"
+    assert basename("main.blood") == "main.blood"
+    assert basename("/etc/bloodos/") == ""
+}
+
+test "reads extensions and stems" {
+    assert extension("main.blood") == "blood"
+    assert extension("/etc/bloodos/archive.tar.gz") == "gz"
+    assert extension(".hidden") == ""
+    assert extension("noext") == ""
+    assert stem("main.blood") == "main"
+    assert stem("/etc/bloodos/archive.tar.gz") == "archive.tar"
+    assert stem(".hidden") == ".hidden"
+}
+
+test "normalizes relative and absolute paths" {
+    assert normalize("/etc//bloodos/./src/../src/main.blood") == "/etc/bloodos/src/main.blood"
+    assert normalize("a/b/../../c") == "c"
+    assert normalize("./a/./b") == "a/b"
+    assert normalize("/../..") == "/"
+    assert normalize("") == "."
+    assert normalize("../../a") == "../../a"
+    assert is_clean(normalize("/a/../b"))
+}
+
+test "counts segments and trailing separators" {
+    assert segments("/a/b/c").len() == 3
+    assert segments("/a/b/c")[2] == "c"
+    assert segments("a").len() == 1
+    assert segments("/").len() == 0
+    assert has_trailing_separator("/a/")
+    assert !has_trailing_separator("/")
+    assert is_absolute("/a")
+    assert !is_absolute("a")
+}

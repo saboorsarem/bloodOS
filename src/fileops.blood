@@ -1,0 +1,95 @@
+namespace bloodos.fileops
+
+@derive(Eq, Show)
+pub enum FsError {
+    NotFound { path: str }
+    IoFailed { path: str, message: str }
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return false }
+    let _ = stat
+    true
+}
+
+pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { FsError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail FsError.NotFound { path: path.clone() }
+        std.Malformed { .. } => fail FsError.IoFailed { path: path.clone(), message: "not valid UTF-8" }
+    }
+}
+
+pub fn write_text(path: str, text: str) -> bool needs { std.sys.Fs } fails { FsError } {
+    std.sys.write_text(path, text) catch {
+        std.sys.IoError { .. } => fail FsError.IoFailed { path: path.clone(), message: "cannot write file" }
+    }
+    true
+}
+
+pub fn size(path: str) -> u64 needs { std.sys.Fs } fails { FsError } {
+    let stat = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { .. } => fail FsError.NotFound { path: path.clone() }
+    }
+    stat.len
+}
+
+/// Number of lines in `text`. An empty string has zero lines; a trailing
+/// newline does not add an extra line.
+pub fn line_count(text: str) -> u64 {
+    if text.is_empty() { return 0 }
+    let lines: u64 = 1
+    for i in 0..text.len() {
+        if text.byte(i) == '\n' && i + 1 < text.len() { lines += 1 }
+    }
+    lines
+}
+
+/// Split `text` into lines without their terminators.
+priv fn lines(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    if text.is_empty() { return out }
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) == '\n' {
+            let end = if i > from && text.byte(i - 1) == '\r' { i - 1 } else { i }
+            out.push(text[from..end].clone())
+            from = i + 1
+        }
+    }
+    if from < text.len() { out.push(text[from..text.len()].clone()) }
+    out
+}
+
+pub fn word_count(text: str) -> u64 {
+    let words: u64 = 0
+    let in_word = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let space = c == ' ' || c == '\n' || c == '\t' || c == '\r'
+        if space {
+            in_word = false
+        } else if !in_word {
+            in_word = true
+            words += 1
+        }
+    }
+    words
+}
+
+pub fn byte_count(text: str) -> u64 {
+    text.len()
+}
+
+/// Human-readable size in binary units.
+pub fn format_size(bytes: u64) -> str {
+    if bytes < 1024 { return "${bytes} B".clone() }
+    if bytes < 1024 * 1024 { return format_fixed(bytes, 1024, "K") }
+    if bytes < 1024 * 1024 * 1024 { return format_fixed(bytes, 1024 * 1024, "M") }
+    format_fixed(bytes, 1024 * 1024 * 1024, "G")
+}
+
+fn format_fixed(bytes: u64, unit: u64, suffix: str) -> str {
+    let whole = bytes / unit
+    let frac = ((bytes % unit) * 10) / unit
+    "${whole}.${frac} ${suffix}"
+}

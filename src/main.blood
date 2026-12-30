@@ -1,0 +1,226 @@
+namespace bloodos
+
+@derive(Show)
+pub enum AppError {
+    Message { text: str }
+    Usage { text: str }
+}
+
+fn error_text(err: AppError) -> str {
+    match err {
+        .Message { text } => text.clone()
+        .Usage { text } => text.clone()
+    }
+}
+
+fn out_text(text: str) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str(text)) catch {
+        std.sys.IoError { .. } => return false
+    }
+    true
+}
+
+fn err_text(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+}
+
+fn global_specs() -> Vec<bloodos.args.Spec> {
+    let list = Vec.new<bloodos.args.Spec>()
+    list.push(bloodos.args.spec("help", "h", false, "print this help and exit"))
+    list.push(bloodos.args.spec("version", "V", false, "print the version and exit"))
+    list.push(bloodos.args.spec("output", "o", true, "write the command output to a file"))
+    list
+}
+
+fn help_text() -> str {
+    let out = ""
+    out.push("bloodOS ${VERSION} (${STAGE})\n")
+    out.push("${STAGE_SUMMARY}\n\n")
+    out.push("USAGE:\n")
+    out.push("  bloodos [options] <command> [arguments]\n\n")
+    out.push("COMMANDS:\n")
+    out.push("  version                 print the bloodOS version\n")
+    out.push("  info                    print a summary of this process\n")
+    out.push("  env [name]              list environment variables, or print one\n")
+    out.push("  path <op> <value>       join | dirname | basename | ext | stem | normalize\n")
+    out.push("  stat <path>             print the size of a path, or that it is missing\n")
+    out.push("  ls [path]               list a directory\n")
+    out.push("  cat <path>              print a file\n")
+    out.push("  wc <path>               count lines, words and bytes of a file\n")
+    out.push("  help                    print this help\n\n")
+    out.push(bloodos.args.usage_text("OPTIONS:", global_specs()))
+    out.push("\nEXAMPLES:\n")
+    out.push("  bloodos info\n")
+    out.push("  bloodos path join /etc bloodos\n")
+    out.push("  bloodos wc README.md\n")
+    out.push("  bloodos -o listing.txt ls src\n")
+    out
+}
+
+fn cmd_version() -> str {
+    "bloodOS ${VERSION} (${STAGE})\n"
+}
+
+fn cmd_info(argv: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env } {
+    let snap = bloodos.procinfo.snapshot(argv)
+    let out = "bloodOS ${VERSION} (${STAGE})\n"
+    out.push("stage         ${STAGE_SUMMARY}\n")
+    out.push("toolchain     ${TOOLCHAIN}\n")
+    out.push("cwd           ${snap.cwd}\n")
+    out.push("argv count    ${snap.argv_count}\n")
+    out.push("env entries   ${snap.env_count}\n")
+    out.push("unix time     ${snap.now_seconds}\n")
+    out.push("kernel        none: Phase 0 runs as a normal process on the host OS\n")
+    out
+}
+
+fn cmd_env(rest: Vec<str>) -> str needs { std.sys.Env } fails { AppError } {
+    if rest.len() > 0 {
+        let name = rest[0]
+        if bloodos.envx.get(name) is .Some(value) { return "${value}\n" }
+        fail AppError.Message { text: "not set: ${name}" }
+    }
+    let out = ""
+    for entry in bloodos.envx.entries() {
+        out.push(entry.0)
+        out.push("=")
+        out.push(entry.1)
+        out.push("\n")
+    }
+    out
+}
+
+fn cmd_path(rest: Vec<str>) -> str fails { AppError } {
+    if rest.len() < 2 {
+        fail AppError.Usage { text: "usage: bloodos path <join|dirname|basename|ext|stem|normalize> <value> [more]" }
+    }
+    let op = rest[0]
+    if op == "join" {
+        let acc = rest[1].clone()
+        for i in 2..rest.len() { acc = bloodos.paths.join(acc, rest[i]) }
+        return "${acc}\n"
+    }
+    if op == "dirname" { return "${bloodos.paths.dirname(rest[1])}\n" }
+    if op == "basename" { return "${bloodos.paths.basename(rest[1])}\n" }
+    if op == "ext" { return "${bloodos.paths.extension(rest[1])}\n" }
+    if op == "stem" { return "${bloodos.paths.stem(rest[1])}\n" }
+    if op == "normalize" { return "${bloodos.paths.normalize(rest[1])}\n" }
+    fail AppError.Usage { text: "unknown path operation ${op}; use join, dirname, basename, ext, stem or normalize" }
+}
+
+fn cmd_stat(path: str) -> str needs { std.sys.Fs } fails { AppError } {
+    let bytes = bloodos.fileops.size(path) catch {
+        bloodos.fileops.FsError.NotFound { .. } => fail AppError.Message { text: "missing: ${path}" }
+        bloodos.fileops.FsError.IoFailed { message, .. } => fail AppError.Message { text: "${message}: ${path}" }
+    }
+    "size ${bytes} bytes (${bloodos.fileops.format_size(bytes)})\n"
+}
+
+fn cmd_cat(path: str) -> str needs { std.sys.Fs } fails { AppError } {
+    bloodos.fileops.read_text(path) catch {
+        bloodos.fileops.FsError.NotFound { .. } => fail AppError.Message { text: "cannot read: ${path}" }
+        bloodos.fileops.FsError.IoFailed { message, .. } => fail AppError.Message { text: "${message}: ${path}" }
+    }
+}
+
+fn cmd_wc(path: str) -> str needs { std.sys.Fs } fails { AppError } {
+    let text = bloodos.fileops.read_text(path) catch {
+        bloodos.fileops.FsError.NotFound { .. } => fail AppError.Message { text: "cannot read: ${path}" }
+        bloodos.fileops.FsError.IoFailed { message, .. } => fail AppError.Message { text: "${message}: ${path}" }
+    }
+    "${bloodos.fileops.line_count(text)} ${bloodos.fileops.word_count(text)} ${bloodos.fileops.byte_count(text)} ${path}\n"
+}
+
+fn cmd_ls(rest: Vec<str>) -> str needs { std.sys.Fs } fails { AppError } {
+    let path = if rest.len() > 0 { rest[0].clone() } else { "." }
+    let out = ""
+    let entries = std.fs_ops.walk_dir(path) catch {
+        std.sys.IoError { .. } => fail AppError.Message { text: "cannot list: ${path}" }
+    }
+    for entry in entries {
+        if entry.depth > 1 { continue }
+        out.push(bloodos.paths.basename(entry.path))
+        if entry.is_dir { out.push("/\n") } else { out.push("\n") }
+    }
+    out
+}
+
+fn dispatch(cmd: str, rest: Vec<str>, argv: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { AppError } {
+    if cmd == "version" { return cmd_version() }
+    if cmd == "help" { return help_text() }
+    if cmd == "info" { return cmd_info(argv) }
+    if cmd == "env" { return cmd_env(rest)? }
+    if cmd == "path" { return cmd_path(rest)? }
+    if cmd == "stat" {
+        if rest.len() < 1 { fail AppError.Usage { text: "usage: bloodos stat <path>" } }
+        return cmd_stat(rest[0])?
+    }
+    if cmd == "cat" {
+        if rest.len() < 1 { fail AppError.Usage { text: "usage: bloodos cat <path>" } }
+        return cmd_cat(rest[0])?
+    }
+    if cmd == "wc" {
+        if rest.len() < 1 { fail AppError.Usage { text: "usage: bloodos wc <path>" } }
+        return cmd_wc(rest[0])?
+    }
+    if cmd == "ls" { return cmd_ls(rest)? }
+    fail AppError.Usage { text: "unknown command ${cmd}; run bloodos help" }
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let parsed = bloodos.args.parse(args, global_specs()) catch {
+        bloodos.args.ArgError.Unknown { token } => {
+            err_text("bloodos: unknown option ${token}")
+            return 1
+        }
+        bloodos.args.ArgError.MissingValue { name } => {
+            err_text("bloodos: option --${name} needs a value")
+            return 1
+        }
+    }
+
+    if bloodos.args.has_flag(parsed, "version") {
+        let _ = out_text(cmd_version())
+        return 0
+    }
+    if bloodos.args.has_flag(parsed, "help") || parsed.positionals.is_empty() {
+        let _ = out_text(help_text())
+        return 0
+    }
+
+    let cmd = parsed.positionals[0]
+    let rest = Vec.new<str>()
+    for i in 1..parsed.positionals.len() { rest.push(parsed.positionals[i].clone()) }
+
+    let result_text = try {
+        dispatch(cmd, rest, args)?
+    } catch {
+        err => {
+            err_text("bloodos: ${error_text(err)}")
+            return 1
+        }
+    }
+
+    if bloodos.args.option(parsed, "output") is .Some(path) {
+        bloodos.fileops.write_text(path, result_text) catch {
+            bloodos.fileops.FsError.NotFound { .. } => {
+                err_text("bloodos: cannot write ${path}")
+                return 1
+            }
+            bloodos.fileops.FsError.IoFailed { .. } => {
+                err_text("bloodos: cannot write ${path}")
+                return 1
+            }
+        }
+        return 0
+    }
+    let _ = out_text(result_text)
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        run(args)
+    }
+}

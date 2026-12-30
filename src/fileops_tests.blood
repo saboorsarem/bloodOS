@@ -1,0 +1,29 @@
+namespace bloodos.fileops
+
+test "counts lines, words and bytes" {
+    assert line_count("") == 0
+    assert line_count("one line") == 1
+    assert line_count("a\nb\nc") == 3
+    assert line_count("a\nb\n") == 2
+    assert word_count("") == 0
+    assert word_count("  two  words\n") == 2
+    assert word_count("one") == 1
+    assert byte_count("abc") == 3
+}
+
+test "splits lines and drops carriage returns" {
+    let out = lines("a\r\nb\nc")
+    assert out.len() == 3
+    assert out[0] == "a"
+    assert out[1] == "b"
+    assert out[2] == "c"
+    assert lines("").len() == 0
+}
+
+test "formats byte sizes" {
+    assert format_size(0) == "0 B"
+    assert format_size(512) == "512 B"
+    assert format_size(1024) == "1.0 K"
+    assert format_size(1536) == "1.5 K"
+    assert format_size(1048576) == "1.0 M"
+}

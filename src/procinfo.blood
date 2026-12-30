@@ -1,0 +1,39 @@
+namespace bloodos.procinfo
+
+@derive(Show)
+pub struct Snapshot {
+    pub cwd: str = ""
+    pub argv_count: u64 = 0
+    pub env_count: u64 = 0
+    pub now_seconds: i64 = 0
+}
+
+pub fn cwd() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("PWD") is .Some(value) {
+        if !value.trim().is_empty() { return value }
+    }
+    "."
+}
+
+pub fn now_seconds() -> i64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns >= 0 { ns / 1_000_000_000 } else { 0 }
+}
+
+pub fn snapshot(argv: Vec<str>) -> Snapshot needs { std.sys.Clock, std.sys.Env } {
+    Snapshot {
+        cwd: cwd(),
+        argv_count: argv.len(),
+        env_count: bloodos.envx.count(),
+        now_seconds: now_seconds(),
+    }
+}
+
+/// "0.0.0" style version with the Phase 0 suffix.
+pub fn version_line() -> str {
+    "bloodOS ${bloodos.VERSION} (${bloodos.STAGE})".clone()
+}
+
+pub fn phase_line() -> str {
+    "${bloodos.STAGE}: ${bloodos.STAGE_SUMMARY}".clone()
+}

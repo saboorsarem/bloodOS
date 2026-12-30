@@ -1,0 +1,71 @@
+namespace bloodos.args
+
+fn specs() -> Vec<Spec> {
+    let list = Vec.new<Spec>()
+    list.push(spec("verbose", "v", false, "say more"))
+    list.push(spec("output", "o", true, "write to a file"))
+    list.push(spec("limit", "l", true, "cap the rows"))
+    list
+}
+
+test "parses flags, options and positionals" {
+    let argv = Vec.new<str>()
+    argv.push("read")
+    argv.push("--verbose")
+    argv.push("--output")
+    argv.push("out.txt")
+    argv.push("-l")
+    argv.push("5")
+    argv.push("file.md")
+    let parsed = parse(argv, specs())?
+    assert parsed.positionals.len() == 2
+    assert parsed.positionals[0] == "read"
+    assert has_flag(parsed, "verbose")
+    assert option(parsed, "output") is .Some(v) && v == "out.txt"
+    assert option(parsed, "limit") is .Some(v) && v == "5"
+}
+
+test "accepts inline values and the literal separator" {
+    let argv = Vec.new<str>()
+    argv.push("--output=inline.txt")
+    argv.push("--")
+    argv.push("--not-a-flag")
+    let parsed = parse(argv, specs())?
+    assert option(parsed, "output") is .Some(v) && v == "inline.txt"
+    assert parsed.positionals.len() == 1
+    assert parsed.positionals[0] == "--not-a-flag"
+}
+
+fn rejects_unknown() -> bool {
+    let argv = Vec.new<str>()
+    argv.push("--nope")
+    let parsed = parse(argv, specs()) catch {
+        ArgError.Unknown { .. } => return true
+        ArgError.MissingValue { .. } => return false
+    }
+    let _ = parsed
+    false
+}
+
+fn rejects_missing_value() -> bool {
+    let argv = Vec.new<str>()
+    argv.push("--output")
+    let parsed = parse(argv, specs()) catch {
+        ArgError.MissingValue { .. } => return true
+        ArgError.Unknown { .. } => return false
+    }
+    let _ = parsed
+    false
+}
+
+test "reports unknown options and missing values" {
+    assert rejects_unknown()
+    assert rejects_missing_value()
+}
+
+test "renders an aligned usage block" {
+    let text = usage_text("USAGE: demo", specs())
+    assert text.contains("--verbose")
+    assert text.contains("<value>")
+    assert text.contains("write to a file")
+}
