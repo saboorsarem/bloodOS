@@ -1,0 +1,47 @@
+namespace bloodos.schedsim
+
+test "round-robin interleaves tasks by quantum" {
+    let s = new(2)
+    let p1 = add(mut s, "a", 4)
+    let p2 = add(mut s, "b", 3)
+    assert p1 == 1 && p2 == 2
+    assert task_count(s) == 2
+    assert pending_work(s) == 7
+    // step 1: task a runs 2 (rem 2)
+    assert step(mut s).is_none()
+    assert tick(s) == 2
+    // step 2: task b runs 2 (rem 1)
+    assert step(mut s).is_none()
+    assert tick(s) == 4
+    // step 3: task a finishes at tick 6
+    let third = step(mut s)
+    assert third is .Some(v) && v.0 == 1 && v.1 == 6
+    // step 4: task b finishes at tick 7
+    let fourth = step(mut s)
+    assert fourth is .Some(v) && v.0 == 2 && v.1 == 7
+    assert is_done(s)
+    assert step(mut s).is_none()
+}
+
+test "run_to_completion reports completion order" {
+    let s = new(2)
+    let _ = add(mut s, "a", 4)
+    let _ = add(mut s, "b", 3)
+    let _ = add(mut s, "c", 1)
+    let order = run_to_completion(mut s)
+    assert order.len() == 3
+    assert is_done(s)
+    assert tick(s) == 8
+    assert order[0].0 == 3 && order[0].1 == 5
+    assert order[1].0 == 1 && order[1].1 == 7
+    assert order[2].0 == 2 && order[2].1 == 8
+}
+
+test "zero quantum is treated as one and zero work completes" {
+    let s = new(0)
+    assert quantum_of(s) == 1
+    let pid = add(mut s, "idle", 0)
+    assert pid == 1
+    assert is_done(s)
+    assert step(mut s).is_none()
+}

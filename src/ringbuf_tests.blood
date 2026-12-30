@@ -1,0 +1,53 @@
+namespace bloodos.ringbuf
+
+test "fifo order with wraparound" {
+    let r = new(3)
+    assert push(mut r, 10u8)
+    assert push(mut r, 20u8)
+    assert push(mut r, 30u8)
+    assert is_full(r)
+    assert !push(mut r, 40u8)
+    assert peek(r) is .Some(v) && v == 10u8
+    let first = pop(mut r)
+    assert first is .Some(v) && v == 10u8
+    assert push(mut r, 40u8)
+    let second = pop(mut r)
+    assert second is .Some(v) && v == 20u8
+    let third = pop(mut r)
+    assert third is .Some(v) && v == 30u8
+    let fourth = pop(mut r)
+    assert fourth is .Some(v) && v == 40u8
+    assert is_empty(r)
+    assert pop(mut r).is_none()
+}
+
+test "overwrite drops the oldest byte when full" {
+    let r = new(2)
+    overwrite(mut r, 1u8)
+    overwrite(mut r, 2u8)
+    overwrite(mut r, 3u8)
+    assert len(r) == 2
+    let a = pop(mut r)
+    assert a is .Some(v) && v == 2u8
+    let b = pop(mut r)
+    assert b is .Some(v) && v == 3u8
+}
+
+test "write_str stores only what fits and read_bytes drains" {
+    let r = new(4)
+    let n = write_str(mut r, "abcdef")
+    assert n == 4
+    let got = read_bytes(mut r, 10)
+    assert got.len() == 4
+    assert got[0] == 97u8
+    assert got[3] == 100u8
+    assert is_empty(r)
+}
+
+test "zero capacity buffer stays empty" {
+    let r = new(0)
+    assert capacity(r) == 0
+    assert is_empty(r)
+    assert !push(mut r, 1u8)
+    assert pop(mut r).is_none()
+}

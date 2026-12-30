@@ -61,3 +61,23 @@ These are Blood 0.0.26 constraints, not bugs in bloodOS, recorded so the next ph
 
 - It does not call itself an operating system in any bootable sense: `info` prints `kernel        none`.
 - There is no `uname`, no `mount`, no process control, no networking. Those belong to later phases and are listed as BLOCKED in [SYSCALLS.md](SYSCALLS.md).
+
+## Phase 1 known limitations
+
+1. **Simulations are not a kernel.** `allocs`, `ringbuf`, `schedsim` and
+   `syscallsim` run as normal userspace code over owned memory. They prove logic and
+   interface shape only; they do not touch page tables, interrupts or privileged
+   instructions.
+2. **`sysinfo` OS detection is env-based.** Blood 0.0.26 exposes no typed platform
+   query, so `os` reads `OS`/`OSTYPE` and reports `unknown` when neither is set
+   (common on Linux CI runners).
+3. **Pipelines are in-process string composition.** `shell` / `-c` split on `|`,
+   but a quoted argument containing `|` is still split; there is no escape syntax and
+   no subprocess pipe. `grep`/`count` are the only stdin filters.
+4. **VFS is flat and in-memory.** Paths are lexical; there are no permissions, no
+   symlinks, no persistence and no host mount. Each CLI run starts from an empty tree.
+5. **Scheduler simulation is single-queue round-robin** with a fixed quantum; there
+   are no priorities, blocking states or preemption points.
+6. **Syscall simulation has no pointers.** Paths and buffers cannot be passed as
+   addresses; `openat` ignores its path argument and `read`/`write` count bytes
+   only, because no raw register/user-memory ABI exists yet.

@@ -1,0 +1,62 @@
+namespace bloodos.allocs
+
+test "first-fit allocates from the front and splits" {
+    let a = new(64)
+    let p1 = alloc(mut a, 16)
+    assert p1 is .Some(v) && v == 0
+    let p2 = alloc(mut a, 8)
+    assert p2 is .Some(v) && v == 16
+    assert used_bytes(a) == 24
+    assert free_bytes(a) == 40
+    assert is_consistent(a)
+    assert block_count(a) == 3
+    assert free_block_count(a) == 1
+}
+
+test "free reuses space and coalesces neighbours" {
+    let a = new(64)
+    let _ = alloc(mut a, 16)
+    let p2 = alloc(mut a, 8)
+    let _ = alloc(mut a, 24)
+    assert p2 is .Some(_)
+    if p2 is .Some(addr) { assert free(mut a, addr) }
+    assert free_block_count(a) == 2
+    let again = alloc(mut a, 8)
+    assert again is .Some(v) && v == 16
+    assert is_consistent(a)
+}
+
+test "freeing both halves restores one whole block" {
+    let a = new(32)
+    let p1 = alloc(mut a, 32)
+    assert p1 is .Some(_)
+    assert used_bytes(a) == 32
+    if p1 is .Some(addr) { assert free(mut a, addr) }
+    assert block_count(a) == 1
+    assert free_block_count(a) == 1
+    assert free_bytes(a) == 32
+    assert largest_free(a) == 32
+    assert is_consistent(a)
+}
+
+test "rejects oversized and zero-size requests" {
+    let a = new(16)
+    assert alloc(mut a, 0).is_none()
+    assert alloc(mut a, 17).is_none()
+    assert alloc(mut a, 16) is .Some(v) && v == 0
+    assert alloc(mut a, 1).is_none()
+    assert !free(mut a, 99)
+    assert is_consistent(a)
+}
+
+test "fragmentation limits the largest allocation" {
+    let a = new(30)
+    let p1 = alloc(mut a, 10)
+    let p2 = alloc(mut a, 10)
+    let p3 = alloc(mut a, 10)
+    assert p1 is .Some(_) && p2 is .Some(_) && p3 is .Some(_)
+    if p2 is .Some(addr) { assert free(mut a, addr) }
+    assert largest_free(a) == 10
+    assert alloc(mut a, 12).is_none()
+    assert alloc(mut a, 10) is .Some(v) && v == 10
+}

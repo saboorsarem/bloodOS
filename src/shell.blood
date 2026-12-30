@@ -1,0 +1,62 @@
+namespace bloodos.shell
+
+/// A script's non-empty, non-comment lines, trimmed. Comments start with '#'.
+pub fn script_lines(script: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for raw in script.lines() {
+        let line = raw.trim()
+        if line.is_empty() { continue }
+        if line.starts_with("#") { continue }
+        out.push(line.clone())
+    }
+    out
+}
+
+/// Split one pipeline line on '|'. Quoting around pipes is not supported.
+pub fn split_pipeline(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for raw in line.split("|") {
+        let stage = raw.trim()
+        if !stage.is_empty() { out.push(stage.clone()) }
+    }
+    out
+}
+
+/// Tokenize a single command: whitespace separates tokens; a token may be wrapped
+/// in single or double quotes to contain spaces. Unterminated quotes run to the end.
+pub fn tokenize(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' {
+            let start = i + 1
+            let j = start
+            while j < text.len() && text.byte(j) != c { j += 1 }
+            out.push(text[start..j].clone())
+            i = if j < text.len() { j + 1 } else { j }
+            continue
+        }
+        let start = i
+        while i < text.len() {
+            let d = text.byte(i)
+            if d == ' ' || d == '\t' || d == '\r' || d == '\n' { break }
+            i += 1
+        }
+        out.push(text[start..i].clone())
+    }
+    out
+}
+
+/// Lines of `text` that contain `needle` (empty result when there is no input).
+pub fn grep_lines(input: str, needle: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for line in input.lines() {
+        if line.contains(needle) { out.push(line.clone()) }
+    }
+    out
+}

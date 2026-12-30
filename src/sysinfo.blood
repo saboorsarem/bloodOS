@@ -1,0 +1,92 @@
+namespace bloodos.sysinfo
+
+@derive(Show)
+pub struct HostInfo {
+    pub os: str = ""
+    pub cwd: str = ""
+    pub home: str = ""
+    pub shell: str = ""
+    pub tmpdir: str = ""
+    pub env_count: u64 = 0
+    pub path_entries: u64 = 0
+    pub has_path: bool = false
+    pub unix_time: i64 = 0
+}
+
+/// Count non-empty entries in a PATH-style string. `sep` is ':' on Unix and ';' on Windows.
+pub fn entry_count(value: str, sep: u8) -> u64 {
+    if value.is_empty() { return 0 }
+    let n: u64 = 1
+    let last: u64 = 0
+    for i in 0..value.len() {
+        if value.byte(i) == sep {
+            if i > last { n += 1 }
+            last = i + 1
+        }
+    }
+    // A trailing separator with nothing after it does not add an entry.
+    if last == value.len() { n -= 1 }
+    n
+}
+
+fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) {
+        if !v.trim().is_empty() { return v }
+    }
+    fallback.clone()
+}
+
+pub fn os_name() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("OS") is .Some(v) {
+        if !v.trim().is_empty() { return v }
+    }
+    if std.sys.Env.var("OSTYPE") is .Some(v) {
+        if !v.trim().is_empty() { return v }
+    }
+    "unknown"
+}
+
+pub fn cwd() -> str needs { std.sys.Env } {
+    env_or("PWD", ".")
+}
+
+pub fn home() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(v) {
+        if !v.trim().is_empty() { return v }
+    }
+    env_or("USERPROFILE", ".")
+}
+
+pub fn shell() -> str needs { std.sys.Env } {
+    env_or("SHELL", "unknown")
+}
+
+pub fn tmpdir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("TMPDIR") is .Some(v) {
+        if !v.trim().is_empty() { return v }
+    }
+    env_or("TMP", "/tmp")
+}
+
+pub fn now_seconds() -> i64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns >= 0 { ns / 1_000_000_000 } else { 0 }
+}
+
+/// Snapshot the host facts Phase 1 reports. `os_name` is a best effort from the
+/// environment; Blood 0.0.26 exposes no typed platform query.
+pub fn snapshot() -> HostInfo needs { std.sys.Env, std.sys.Clock } {
+    let path = env_or("PATH", "")
+    let sep = if path.contains(";") && !path.contains(":") { ';' } else { ':' }
+    HostInfo {
+        os: os_name(),
+        cwd: cwd(),
+        home: home(),
+        shell: shell(),
+        tmpdir: tmpdir(),
+        env_count: bloodos.envx.count(),
+        path_entries: entry_count(path, sep),
+        has_path: !path.is_empty(),
+        unix_time: now_seconds(),
+    }
+}

@@ -1,0 +1,52 @@
+namespace bloodos.proctable
+
+test "spawn assigns increasing pids and default state" {
+    let t = new()
+    let init = spawn(mut t, "init", 0, "/")
+    let shell = spawn(mut t, "shell", init, "/home")
+    assert init == 1
+    assert shell == 2
+    assert len(t) == 2
+    assert alive(t) == 2
+    let p = get(t, shell)
+    assert p.is_some()
+    if p is .Some(v) {
+        assert v.name == "shell"
+        assert v.ppid == 1
+        assert v.cwd == "/home"
+        assert state_name(v.state) == "ready"
+    }
+}
+
+test "state transitions and exit" {
+    let t = new()
+    let pid = spawn(mut t, "worker", 0, "/")
+    assert set_state(mut t, pid, move ProcState.Running)
+    assert get(t, pid) is .Some(v) && state_name(v.state) == "running"
+    assert exit(mut t, pid)
+    assert get(t, pid) is .Some(v) && state_name(v.state) == "exited"
+    assert alive(t) == 0
+    assert !set_state(mut t, 99, move ProcState.Running)
+}
+
+test "children lists processes by parent" {
+    let t = new()
+    let p1 = spawn(mut t, "init", 0, "/")
+    let _ = spawn(mut t, "sh", p1, "/root")
+    let _ = spawn(mut t, "cat", p1, "/root")
+    let kids = children(t, p1)
+    assert kids.len() == 2
+    assert kids[0].name == "sh"
+    assert kids[1].name == "cat"
+    assert children(t, 0).len() == 1
+}
+
+test "reap removes a process from the table" {
+    let t = new()
+    let p1 = spawn(mut t, "init", 0, "/")
+    let p2 = spawn(mut t, "tmp", p1, "/")
+    assert reap(mut t, p2)
+    assert len(t) == 1
+    assert get(t, p2).is_none()
+    assert !reap(mut t, p2)
+}

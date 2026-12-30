@@ -1,0 +1,42 @@
+namespace bloodos.shell
+
+test "script_lines drops blanks and comments and trims" {
+    let script = "  # header\n\nversion\n  info   \n# trailing comment\n"
+    let lines = script_lines(script)
+    assert lines.len() == 2
+    assert lines[0] == "version"
+    assert lines[1] == "info"
+}
+
+test "split_pipeline trims stages and drops empties" {
+    let stages = split_pipeline("env | grep HOME | count")
+    assert stages.len() == 3
+    assert stages[0] == "env"
+    assert stages[1] == "grep HOME"
+    assert stages[2] == "count"
+    let none = split_pipeline("version")
+    assert none.len() == 1
+}
+
+test "tokenize respects single and double quotes" {
+    let a = tokenize("grep \"hello world\"")
+    assert a.len() == 2
+    assert a[1] == "hello world"
+    let b = tokenize("path join '/a b' c")
+    assert b.len() == 4
+    assert b[2] == "/a b"
+    let c = tokenize("   version   ")
+    assert c.len() == 1
+    assert c[0] == "version"
+    let d = tokenize("")
+    assert d.len() == 0
+}
+
+test "grep_lines selects matching lines" {
+    let input = "PATH=/bin\nHOME=/root\nPWD=/tmp\n"
+    let hits = grep_lines(input, "P")
+    assert hits.len() == 2
+    assert hits[0] == "PATH=/bin"
+    assert hits[1] == "PWD=/tmp"
+    assert grep_lines("", "x").len() == 0
+}

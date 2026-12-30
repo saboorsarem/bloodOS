@@ -25,13 +25,46 @@ Delivered:
 
 ---
 
-## Phase 1 — Minimal kernel prototypes
+## Phase 1 — Userspace core and kernel-adjacent prototypes (in progress)
 
-**Goal:** code that runs without a host operating system: a boot entry, a memory map, and a writer to a serial port or framebuffer.
+**Goal:** the pure-Blood userspace core an OS runtime would sit on, plus userspace
+prototypes of kernel-shaped pieces — everything that can honestly be built while the
+toolchain cannot emit a freestanding kernel.
 
-**State:** not started — blocked by the toolchain.
+**State:** in progress (unreleased). The userspace core and simulations below ship on
+`main` behind the `phase-1-dev` stage label; the real kernel boot part remains blocked.
 
-What is needed before any line is written:
+### 1A. Delivered — userspace core, VM-tested (unreleased)
+
+- `bloodos.vfs` — in-memory VFS abstraction: normalized paths, `mkdir`, `write`, `read`,
+  `remove`, `children`, `exists`, `is_dir`, counts, snapshot.
+- `bloodos.proctable` — process table: `spawn`, `get`, `set_state`, `exit`, `reap`,
+  `alive`, `children`, `all`, `state_name`.
+- `bloodos.sysinfo` — host/config layer: os, cwd, home, shell, tmpdir, env count,
+  PATH entry count, unix time.
+- `bloodos.shell` — script lines, pipeline split, quote-aware tokenizer, grep filter,
+  plus a CLI `shell` / `-c` mode with pipe composition (`env | grep PATH | count`).
+- CLI commands: `sysinfo`, `vfs demo`, `proc demo`, `alloc-sim`, `sched-sim`,
+  `syscall-sim`, `ring-sim`, `shell`, `grep`, `count`.
+
+### 1B. Delivered — kernel-adjacent prototypes, userspace only (unreleased)
+
+- `bloodos.allocs` — first-fit allocator with split/free/coalesce and consistency
+  checks (prototype of the early physical page allocator).
+- `bloodos.ringbuf` — fixed-capacity byte ring with overwrite semantics (prototype of
+  a console/log ring).
+- `bloodos.schedsim` — round-robin scheduler with quantum and completion ticks
+  (prototype of the scheduling policy).
+- `bloodos.syscallsim` — syscall dispatch table simulation keyed by Linux x86-64
+  numbers with errno-shaped results (prototype of the Phase 3 entry table).
+
+All four are pure userspace functions over ordinary memory. They do not run
+privileged code, own memory or switch context; they validate data structures and
+interfaces before the hardware layer exists.
+
+### 1C. Blocked — real kernel boot (not started)
+
+What is needed before any boot code can be written:
 
 | Need | Why | Status in Blood 0.0.26 |
 |---|---|---|
@@ -40,15 +73,21 @@ What is needed before any line is written:
 | Raw `syscall`/`int` instruction emission | syscall entry | BLOCKED — follows from the missing assembly support |
 | Fixed-address linking and custom entry point | `0x7C00` or an ELF entry with no `main` | BLOCKED — no `no_std`, no linker script control |
 | A no-allocation mode | the kernel heap comes later, the early boot path must not allocate | BLOCKED — the Blood runtime allocates |
+| Unsafe/volatile raw memory access | page tables, MMIO registers, descriptor tables | BLOCKED — no `unsafe`, no pointer/volatile primitives |
 
-What Phase 1 will contain once those exist:
+What the boot milestone will contain once those exist:
 
 1. **Boot path** — one entry function, a stack, a serial writer, a `halt` loop. Nothing else.
 2. **Memory** — a physical page allocator over the boot memory map; a simple bump allocator for early state.
 3. **Console** — a text writer that Phase 0's formatting helpers can drive.
 4. **Panic path** — print the message over the console and stop, no recovery claimed.
 
-**Exit criterion:** a built image boots under QEMU to the point where the console prints `bloodOS phase-1` and halts, with no C or assembler in the repository. **Not met.**
+**Exit criteria:**
+- Phase 1A/1B (userspace): `blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`
+  and `bash tests/integration.sh ./bloodos` all pass on a clean checkout with the new
+  modules and commands. **Met on `main` (unreleased).**
+- Phase 1C (kernel boot): a built image boots under QEMU to the point where the console
+  prints `bloodOS phase-1` and halts, with no C or assembler in the repository. **Not met — blocked.**
 
 ---
 

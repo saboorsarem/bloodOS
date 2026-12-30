@@ -1,0 +1,120 @@
+namespace bloodos.schedsim
+
+@derive(Show)
+pub struct Task {
+    pub pid: u64 = 0
+    pub name: str = ""
+    pub remaining: u64 = 0
+    pub finished_at: u64 = 0
+    pub done: bool = false
+}
+
+/// Round-robin scheduler simulation: each step runs the next unfinished task for
+/// at most one quantum and advances a logical tick counter.
+pub struct Scheduler {
+    tasks: Vec<Task> = []
+    quantum: u64 = 1
+    cursor: u64 = 0
+    tick: u64 = 0
+    next_pid: u64 = 1
+}
+
+pub fn new(quantum: u64) -> Scheduler {
+    Scheduler {
+        tasks: Vec.new<Task>(),
+        quantum: if quantum == 0 { 1 } else { quantum },
+        cursor: 0,
+        tick: 0,
+        next_pid: 1,
+    }
+}
+
+pub fn quantum_of(s: Scheduler) -> u64 {
+    s.quantum
+}
+
+/// Add a task with `work` units of work; returns its pid.
+pub fn add(mut s: Scheduler, name: str, work: u64) -> u64 {
+    let pid = s.next_pid
+    s.next_pid += 1
+    let immediately_done = work == 0
+    s.tasks.push(Task {
+        pid: pid,
+        name: name.clone(),
+        remaining: work,
+        finished_at: if immediately_done { s.tick } else { 0 },
+        done: immediately_done,
+    })
+    pid
+}
+
+/// Run one scheduling step. Returns Some((pid, finished_at)) when a task completes
+/// during this step, None otherwise (or when every task is done).
+pub fn step(mut s: Scheduler) -> Option<(u64, u64)> {
+    let n = s.tasks.len()
+    if n == 0 { return .None }
+    let picked: i64 = -1
+    for off in 0..n {
+        let idx = (s.cursor + off) % n
+        if !s.tasks[idx].done {
+            picked = idx.to_i64()
+            break
+        }
+    }
+    if picked < 0 { return .None }
+    let i = picked.to_u64()
+    s.cursor = (i + 1) % n
+    let remaining = s.tasks[i].remaining
+    let run = if remaining < s.quantum { remaining } else { s.quantum }
+    s.tasks[i].remaining = remaining - run
+    s.tick += run
+    if s.tasks[i].remaining == 0 {
+        s.tasks[i].done = true
+        s.tasks[i].finished_at = s.tick
+        return .Some((s.tasks[i].pid, s.tasks[i].finished_at))
+    }
+    .None
+}
+
+pub fn tick(s: Scheduler) -> u64 {
+    s.tick
+}
+
+pub fn task_count(s: Scheduler) -> u64 {
+    s.tasks.len()
+}
+
+pub fn done_count(s: Scheduler) -> u64 {
+    let n: u64 = 0
+    for t in s.tasks {
+        if t.done { n += 1 }
+    }
+    n
+}
+
+pub fn is_done(s: Scheduler) -> bool {
+    done_count(s) == s.tasks.len()
+}
+
+/// Remaining work across all tasks.
+pub fn pending_work(s: Scheduler) -> u64 {
+    let n: u64 = 0
+    for t in s.tasks {
+        n += t.remaining
+    }
+    n
+}
+
+/// Run until every task finishes; returns (pid, finished_at) in completion order.
+pub fn run_to_completion(mut s: Scheduler) -> Vec<(u64, u64)> {
+    let out = Vec.new<(u64, u64)>()
+    let limit = (s.tasks.len() + 1) * 65536
+    let k: u64 = 0
+    while k < limit && !is_done(s) {
+        if step(mut s) is .Some(done) {
+            out.push((done.0, done.1))
+        }
+        k += 1
+    }
+    out
+}

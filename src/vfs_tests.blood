@@ -1,0 +1,144 @@
+namespace bloodos.vfs
+
+fn duplicate_mkdir_fails() -> bool fails { VfsError } {
+    let fs = new()
+    let _ = mkdir(mut fs, "/var")?
+    let ignored = mkdir(mut fs, "/var") catch {
+        VfsError.Exists { .. } => return true
+        VfsError.NotFound { .. } => return false
+        VfsError.NotDir { .. } => return false
+        VfsError.IsDir { .. } => return false
+        VfsError.Root { .. } => return false
+    }
+    let _ = ignored
+    false
+}
+
+fn mkdir_under_file_fails() -> bool fails { VfsError } {
+    let fs = new()
+    let _ = write(mut fs, "/file", "data")?
+    let ignored = mkdir(mut fs, "/file/child") catch {
+        VfsError.NotDir { .. } => return true
+        VfsError.Exists { .. } => return false
+        VfsError.NotFound { .. } => return false
+        VfsError.IsDir { .. } => return false
+        VfsError.Root { .. } => return false
+    }
+    let _ = ignored
+    false
+}
+
+fn missing_remove_fails() -> bool {
+    let fs = new()
+    let ignored = remove(mut fs, "/nope") catch {
+        VfsError.NotFound { .. } => return true
+        VfsError.Exists { .. } => return false
+        VfsError.NotDir { .. } => return false
+        VfsError.IsDir { .. } => return false
+        VfsError.Root { .. } => return false
+    }
+    let _ = ignored
+    false
+}
+
+fn root_remove_fails() -> bool {
+    let fs = new()
+    let ignored = remove(mut fs, "/") catch {
+        VfsError.Root { .. } => return true
+        VfsError.Exists { .. } => return false
+        VfsError.NotFound { .. } => return false
+        VfsError.NotDir { .. } => return false
+        VfsError.IsDir { .. } => return false
+    }
+    let _ = ignored
+    false
+}
+
+fn write_over_dir_fails() -> bool fails { VfsError } {
+    let fs = new()
+    let _ = mkdir(mut fs, "/dir")?
+    let ignored = write(mut fs, "/dir", "text") catch {
+        VfsError.IsDir { .. } => return true
+        VfsError.Exists { .. } => return false
+        VfsError.NotFound { .. } => return false
+        VfsError.NotDir { .. } => return false
+        VfsError.Root { .. } => return false
+    }
+    let _ = ignored
+    false
+}
+
+test "starts with only a root directory" {
+    let fs = new()
+    assert count(fs) == 1
+    assert is_dir(fs, "/")
+    assert exists(fs, "/")
+    assert file_count(fs) == 0
+    assert dir_count(fs) == 1
+}
+
+test "write creates parents and read returns the text" {
+    let fs = new()
+    let ok = write(mut fs, "/etc/motd", "hello bloodOS")?
+    assert ok
+    assert is_dir(fs, "/etc")
+    assert exists(fs, "/etc/motd")
+    let got = read(fs, "/etc/motd")
+    assert got.is_some()
+    if got is .Some(v) { assert v == "hello bloodOS" }
+    assert total_bytes(fs) == 13
+}
+
+test "normalizes paths before storing" {
+    let fs = new()
+    let _ = write(mut fs, "/a//b/./c.txt", "x")?
+    assert exists(fs, "/a/b/c.txt")
+    assert exists(fs, "/a/b/../b/c.txt")
+    let got = read(fs, "a/b/c.txt")
+    assert got.is_some()
+}
+
+test "mkdir rejects duplicates and file parents" {
+    assert duplicate_mkdir_fails()?
+    assert mkdir_under_file_fails()?
+}
+
+test "overwrite replaces file data" {
+    let fs = new()
+    let _ = write(mut fs, "/log", "one")?
+    let _ = write(mut fs, "/log", "two")?
+    assert file_count(fs) == 1
+    let got = read(fs, "/log")
+    assert got.is_some()
+    if got is .Some(v) { assert v == "two" }
+}
+
+test "children lists direct entries sorted" {
+    let fs = new()
+    let _ = write(mut fs, "/etc/hosts", "h")?
+    let _ = write(mut fs, "/etc/motd", "m")?
+    let _ = write(mut fs, "/boot/kernel", "k")?
+    let kids = children(fs, "/etc")
+    assert kids.len() == 2
+    assert kids[0].path == "/etc/hosts"
+    assert kids[1].path == "/etc/motd"
+    let root = children(fs, "/")
+    assert root.len() == 2
+}
+
+test "remove deletes files and directory trees" {
+    let fs = new()
+    let _ = write(mut fs, "/var/log/a.log", "a")?
+    let _ = write(mut fs, "/var/log/b.log", "b")?
+    let _ = write(mut fs, "/keep.txt", "k")?
+    assert remove(mut fs, "/var")?
+    assert !exists(fs, "/var")
+    assert !exists(fs, "/var/log/a.log")
+    assert exists(fs, "/keep.txt")
+    assert missing_remove_fails()
+    assert root_remove_fails()
+}
+
+test "writing over a directory fails" {
+    assert write_over_dir_fails()?
+}

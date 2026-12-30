@@ -29,6 +29,7 @@ fn global_specs() -> Vec<bloodos.args.Spec> {
     list.push(bloodos.args.spec("help", "h", false, "print this help and exit"))
     list.push(bloodos.args.spec("version", "V", false, "print the version and exit"))
     list.push(bloodos.args.spec("output", "o", true, "write the command output to a file"))
+    list.push(bloodos.args.spec("command", "c", true, "run a shell script from the argument"))
     list
 }
 
@@ -47,6 +48,16 @@ fn help_text() -> str {
     out.push("  ls [path]               list a directory\n")
     out.push("  cat <path>              print a file\n")
     out.push("  wc <path>               count lines, words and bytes of a file\n")
+    out.push("  sysinfo                 print host configuration facts\n")
+    out.push("  vfs demo                run the in-memory VFS demo\n")
+    out.push("  proc demo               run the process table demo\n")
+    out.push("  alloc-sim               run the first-fit allocator demo\n")
+    out.push("  sched-sim [q] [work...] round-robin scheduler simulation\n")
+    out.push("  syscall-sim             syscall dispatch table simulation\n")
+    out.push("  ring-sim                fixed-capacity ring buffer demo\n")
+    out.push("  shell [script]          run shell lines (pipes supported) or stdin\n")
+    out.push("  grep <needle>           filter piped input lines\n")
+    out.push("  count                   count piped input lines\n")
     out.push("  help                    print this help\n\n")
     out.push(bloodos.args.usage_text("OPTIONS:", global_specs()))
     out.push("\nEXAMPLES:\n")
@@ -54,6 +65,9 @@ fn help_text() -> str {
     out.push("  bloodos path join /etc bloodos\n")
     out.push("  bloodos wc README.md\n")
     out.push("  bloodos -o listing.txt ls src\n")
+    out.push("  bloodos vfs demo\n")
+    out.push("  bloodos -c 'env | grep PATH | count'\n")
+    out.push("  bloodos sched-sim 2 7 4 5\n")
     out
 }
 
@@ -70,7 +84,7 @@ fn cmd_info(argv: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env } {
     out.push("argv count    ${snap.argv_count}\n")
     out.push("env entries   ${snap.env_count}\n")
     out.push("unix time     ${snap.now_seconds}\n")
-    out.push("kernel        none: Phase 0 runs as a normal process on the host OS\n")
+    out.push("kernel        none: Phase 1 runs as a normal process on the host OS\n")
     out
 }
 
@@ -145,7 +159,234 @@ fn cmd_ls(rest: Vec<str>) -> str needs { std.sys.Fs } fails { AppError } {
     out
 }
 
-fn dispatch(cmd: str, rest: Vec<str>, argv: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { AppError } {
+fn vfs_error_text(err: bloodos.vfs.VfsError) -> AppError {
+    match err {
+        bloodos.vfs.VfsError.Exists { path } => AppError.Message { text: "vfs exists: ${path}" }
+        bloodos.vfs.VfsError.NotFound { path } => AppError.Message { text: "vfs not found: ${path}" }
+        bloodos.vfs.VfsError.NotDir { path } => AppError.Message { text: "vfs not a directory: ${path}" }
+        bloodos.vfs.VfsError.IsDir { path } => AppError.Message { text: "vfs is a directory: ${path}" }
+        bloodos.vfs.VfsError.Root { path } => AppError.Message { text: "vfs cannot remove root: ${path}" }
+    }
+}
+
+fn cmd_vfs(rest: Vec<str>) -> str fails { AppError } {
+    if rest.len() == 0 || rest[0] != "demo" {
+        fail AppError.Usage { text: "usage: bloodos vfs demo" }
+    }
+    let fs = bloodos.vfs.new()
+    let _ = bloodos.vfs.write(mut fs, "/etc/motd", "welcome to bloodOS\\n") catch { e => fail vfs_error_text(e) }
+    let _ = bloodos.vfs.write(mut fs, "/etc/hosts", "127.0.0.1 localhost\\n") catch { e => fail vfs_error_text(e) }
+    let _ = bloodos.vfs.write(mut fs, "/var/log/boot.log", "boot ok\\n") catch { e => fail vfs_error_text(e) }
+    let _ = bloodos.vfs.mkdir(mut fs, "/boot") catch { e => fail vfs_error_text(e) }
+    let out = "vfs demo (in-memory; not a kernel filesystem)\\n"
+    out.push("ls / -> ")
+    for e in bloodos.vfs.children(fs, "/") {
+        out.push(bloodos.paths.basename(e.path))
+        out.push("/ ")
+    }
+    out.push("\\n")
+    out.push("ls /etc -> ")
+    for e in bloodos.vfs.children(fs, "/etc") {
+        out.push(bloodos.paths.basename(e.path))
+        out.push(" ")
+    }
+    out.push("\\n")
+    let motd = bloodos.vfs.read(fs, "/etc/motd")
+    if motd is .Some(text) { out.push("cat /etc/motd -> ${text.trim()}\\n") }
+    let _ = bloodos.vfs.remove(mut fs, "/var") catch { e => fail vfs_error_text(e) }
+    out.push("rm /var -> ok\\n")
+    out.push("after: nodes ${bloodos.vfs.count(fs)} files ${bloodos.vfs.file_count(fs)} dirs ${bloodos.vfs.dir_count(fs)} bytes ${bloodos.vfs.total_bytes(fs)}\\n")
+    out.push("checks: exists /etc/motd ${bloodos.vfs.exists(fs, "/etc/motd")} is_dir /etc ${bloodos.vfs.is_dir(fs, "/etc")}\\n")
+    out
+}
+
+fn cmd_proc(rest: Vec<str>) -> str fails { AppError } {
+    if rest.len() == 0 || rest[0] != "demo" {
+        fail AppError.Usage { text: "usage: bloodos proc demo" }
+    }
+    let t = bloodos.proctable.new()
+    let init = bloodos.proctable.spawn(mut t, "init", 0, "/")
+    let sh = bloodos.proctable.spawn(mut t, "shell", init, "/root")
+    let worker = bloodos.proctable.spawn(mut t, "worker", init, "/var")
+    let _ = bloodos.proctable.set_state(mut t, sh, move bloodos.proctable.ProcState.Running)
+    let _ = bloodos.proctable.exit(mut t, worker)
+    let out = "proc demo (userspace process table; not a kernel scheduler)\\n"
+    for p in bloodos.proctable.all(t) {
+        out.push("pid ${p.pid} ppid ${p.ppid} state ${bloodos.proctable.state_name(p.state)} cwd ${p.cwd} name ${p.name}\\n")
+    }
+    out.push("total ${bloodos.proctable.len(t)} alive ${bloodos.proctable.alive(t)} children_of_init ${bloodos.proctable.children(t, init).len()}\\n")
+    if bloodos.proctable.get(t, sh) is .Some(p) { out.push("get ${sh} -> ${p.name} ${bloodos.proctable.state_name(p.state)}\\n") }
+    let reaped = bloodos.proctable.reap(mut t, worker)
+    out.push("reap ${worker} -> ${reaped}; remaining ${bloodos.proctable.len(t)}\\n")
+    out
+}
+
+fn cmd_alloc_sim() -> str fails { AppError } {
+    let a = bloodos.allocs.new(64)
+    let out = "alloc-sim arena=64\\n"
+    let p1 = match bloodos.allocs.alloc(mut a, 16) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
+    out.push("alloc 16 -> ${p1}\\n")
+    let p2 = match bloodos.allocs.alloc(mut a, 8) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
+    out.push("alloc 8 -> ${p2}\\n")
+    let p3 = match bloodos.allocs.alloc(mut a, 24) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
+    out.push("alloc 24 -> ${p3}\\n")
+    let _ = bloodos.allocs.free(mut a, p2)
+    out.push("free ${p2} -> ok\\n")
+    let p4 = match bloodos.allocs.alloc(mut a, 8) { .Some(v) => v, .None => fail AppError.Message { text: "alloc-sim failed" } }
+    out.push("alloc 8 -> ${p4}\\n")
+    out.push("used ${bloodos.allocs.used_bytes(a)} free ${bloodos.allocs.free_bytes(a)} blocks ${bloodos.allocs.block_count(a)} free_blocks ${bloodos.allocs.free_block_count(a)} largest_free ${bloodos.allocs.largest_free(a)} consistent ${bloodos.allocs.is_consistent(a)}\\n")
+    out
+}
+
+fn cmd_sched_sim(rest: Vec<str>) -> str fails { AppError } {
+    let q: u64 = 2
+    let works = Vec.new<u64>()
+    if rest.len() > 0 {
+        q = std.num.parse_u64(rest[0]) catch { std.Malformed { .. } => fail AppError.Usage { text: "usage: bloodos sched-sim [quantum] [work...]" }, std.Overflow { .. } => fail AppError.Usage { text: "usage: bloodos sched-sim [quantum] [work...]" } }
+        for i in 1..rest.len() {
+            works.push(std.num.parse_u64(rest[i]) catch { std.Malformed { .. } => fail AppError.Usage { text: "sched-sim work values must be unsigned integers" }, std.Overflow { .. } => fail AppError.Usage { text: "sched-sim work values must be unsigned integers" } })
+        }
+    }
+    if works.len() == 0 {
+        works.push(7)
+        works.push(4)
+        works.push(5)
+    }
+    let s = bloodos.schedsim.new(q)
+    for i in 0..works.len() {
+        let _ = bloodos.schedsim.add(mut s, "task${i + 1}", works[i])
+    }
+    let order = bloodos.schedsim.run_to_completion(mut s)
+    let out = "sched-sim quantum ${bloodos.schedsim.quantum_of(s)} tasks ${bloodos.schedsim.task_count(s)} pending ${bloodos.schedsim.pending_work(s)}\\n"
+    for entry in order {
+        out.push("finish pid ${entry.0} at tick ${entry.1}\\n")
+    }
+    out.push("total ticks ${bloodos.schedsim.tick(s)}\\n")
+    out
+}
+
+fn resp_text(r: bloodos.syscallsim.Response) -> str {
+    if r.error == 0 { return "ok ${r.value}".clone() }
+    "error ${r.error}".clone()
+}
+
+fn cmd_ring_sim() -> str {
+    let r = bloodos.ringbuf.new(4)
+    let out = "ring-sim capacity ${bloodos.ringbuf.capacity(r)}\n"
+    let stored = bloodos.ringbuf.write_str(mut r, "abcdef")
+    out.push("write abcdef -> stored ${stored}; len ${bloodos.ringbuf.len(r)} full ${bloodos.ringbuf.is_full(r)}\n")
+    if bloodos.ringbuf.peek(r) is .Some(b) { out.push("peek -> ${b}\n") }
+    bloodos.ringbuf.overwrite(mut r, 65u8)
+    out.push("overwrite 65 -> len ${bloodos.ringbuf.len(r)}\n")
+    let drained = bloodos.ringbuf.read_bytes(mut r, 10)
+    out.push("drain -> ${drained.len()} bytes; empty ${bloodos.ringbuf.is_empty(r)}\n")
+    out
+}
+
+fn cmd_syscall_sim() -> str {
+    let k = bloodos.syscallsim.new(16)
+    let fed = bloodos.syscallsim.feed(mut k, "hi\\n")
+    let out = "syscall-sim (dispatch table simulation; no kernel ABI)\\n"
+    out.push("feed ${fed} bytes -> ok\\n")
+    let r1 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_GETPID, 0, 0, 0)
+    out.push("${bloodos.syscallsim.syscall_name(bloodos.syscallsim.SYS_GETPID)} -> ${resp_text(r1)}\\n")
+    let r2 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_OPENAT, 0, 0, 0)
+    out.push("openat -> ${resp_text(r2)}\\n")
+    let r3 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_WRITE, 1, 5, 0)
+    out.push("write fd 1 len 5 -> ${resp_text(r3)}\\n")
+    let r4 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_READ, 0, 8, 0)
+    out.push("read fd 0 len 8 -> ${resp_text(r4)}\\n")
+    let r5 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_CLOCK_GETTIME, 0, 0, 0)
+    out.push("clock_gettime -> ${resp_text(r5)}\\n")
+    let r6 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_CLOSE, 3, 0, 0)
+    out.push("close fd 3 -> ${resp_text(r6)}\\n")
+    let r7 = bloodos.syscallsim.dispatch(mut k, 999, 0, 0, 0)
+    out.push("unknown 999 -> ${resp_text(r7)}\\n")
+    let r8 = bloodos.syscallsim.dispatch(mut k, bloodos.syscallsim.SYS_EXIT, 0, 0, 0)
+    out.push("exit -> ${resp_text(r8)}\\n")
+    out.push("calls ${bloodos.syscallsim.calls(k)} writes ${bloodos.syscallsim.writes(k)} open_fds ${bloodos.syscallsim.open_fds(k)} exited ${bloodos.syscallsim.is_exited(k)}\\n")
+    out
+}
+
+fn cmd_sysinfo() -> str needs { std.sys.Env, std.sys.Clock } {
+    let info = bloodos.sysinfo.snapshot()
+    let out = "sysinfo (host facts; no kernel)\\n"
+    out.push("os            ${info.os}\\n")
+    out.push("cwd           ${info.cwd}\\n")
+    out.push("home          ${info.home}\\n")
+    out.push("shell         ${info.shell}\\n")
+    out.push("tmpdir        ${info.tmpdir}\\n")
+    out.push("env entries   ${info.env_count}\\n")
+    out.push("path entries  ${info.path_entries}\\n")
+    out.push("unix time     ${info.unix_time}\\n")
+    out.push("kernel        none: Phase 1 is userspace on the host OS\\n")
+    out
+}
+
+fn cmd_grep(rest: Vec<str>, input: str) -> str fails { AppError } {
+    if rest.len() < 1 {
+        fail AppError.Usage { text: "usage: bloodos grep <needle>" }
+    }
+    let out = ""
+    for line in bloodos.shell.grep_lines(input, rest[0]) {
+        out.push(line)
+        out.push("\\n")
+    }
+    out
+}
+
+fn cmd_count(input: str) -> str {
+    let n: u64 = 0
+    for line in input.lines() {
+        let _ = line
+        n += 1
+    }
+    "${n}\\n"
+}
+
+fn read_stdin() -> str needs { std.sys.Stdio } fails { AppError } {
+    let buf = std.bytes.Bytes.new()
+    let more = true
+    while more {
+        let got = std.sys.Stdio.read_in(mut buf) catch {
+            std.sys.IoError { .. } => fail AppError.Message { text: "cannot read standard input" }
+        }
+        if got == 0 { more = false }
+    }
+    buf.to_str() catch { std.Malformed { .. } => fail AppError.Message { text: "standard input is not valid UTF-8" } }
+}
+
+fn run_script(script: str, argv: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError } {
+    let out = ""
+    for line in bloodos.shell.script_lines(script) {
+        let stages = bloodos.shell.split_pipeline(line)
+        let input = ""
+        for stage in stages {
+            let parts = bloodos.shell.tokenize(stage)
+            if parts.len() == 0 { continue }
+            let cmd = parts[0]
+            let rest = parts.slice(1, parts.len())
+            input = dispatch(cmd, rest, argv, input)?
+        }
+        out.push(input)
+        if !input.is_empty() && !input.ends_with("\\n") { out.push("\\n") }
+    }
+    out
+}
+
+fn cmd_shell(rest: Vec<str>, argv: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError } {
+    let script = if rest.len() > 0 {
+        bloodos.fileops.read_text(rest[0]) catch {
+            bloodos.fileops.FsError.NotFound { path } => fail AppError.Message { text: "cannot read: ${path}" }
+            bloodos.fileops.FsError.IoFailed { message, path } => fail AppError.Message { text: "${message}: ${path}" }
+        }
+    } else {
+        read_stdin()?
+    }
+    run_script(script, argv)?
+}
+
+fn dispatch(cmd: str, rest: Vec<str>, argv: Vec<str>, input: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError } {
     if cmd == "version" { return cmd_version() }
     if cmd == "help" { return help_text() }
     if cmd == "info" { return cmd_info(argv) }
@@ -164,6 +405,16 @@ fn dispatch(cmd: str, rest: Vec<str>, argv: Vec<str>) -> str needs { std.sys.Clo
         return cmd_wc(rest[0])?
     }
     if cmd == "ls" { return cmd_ls(rest)? }
+    if cmd == "sysinfo" { return cmd_sysinfo() }
+    if cmd == "vfs" { return cmd_vfs(rest)? }
+    if cmd == "proc" { return cmd_proc(rest)? }
+    if cmd == "alloc-sim" { return cmd_alloc_sim()? }
+    if cmd == "sched-sim" { return cmd_sched_sim(rest)? }
+    if cmd == "syscall-sim" { return cmd_syscall_sim() }
+    if cmd == "ring-sim" { return cmd_ring_sim() }
+    if cmd == "grep" { return cmd_grep(rest, input)? }
+    if cmd == "count" { return cmd_count(input) }
+    if cmd == "shell" { return cmd_shell(rest, argv)? }
     fail AppError.Usage { text: "unknown command ${cmd}; run bloodos help" }
 }
 
@@ -183,17 +434,27 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, 
         let _ = out_text(cmd_version())
         return 0
     }
-    if bloodos.args.has_flag(parsed, "help") || parsed.positionals.is_empty() {
+    if bloodos.args.has_flag(parsed, "help") {
         let _ = out_text(help_text())
         return 0
     }
 
-    let cmd = parsed.positionals[0]
+    let script_opt = bloodos.args.option(parsed, "command")
+    if script_opt.is_none() && parsed.positionals.is_empty() {
+        let _ = out_text(help_text())
+        return 0
+    }
+
+    let cmd = if parsed.positionals.is_empty() { "" } else { parsed.positionals[0].clone() }
     let rest = Vec.new<str>()
     for i in 1..parsed.positionals.len() { rest.push(parsed.positionals[i].clone()) }
 
     let result_text = try {
-        dispatch(cmd, rest, args)?
+        if script_opt is .Some(script) {
+            run_script(script, args)?
+        } else {
+            dispatch(cmd, rest, args, "")?
+        }
     } catch {
         err => {
             err_text("bloodos: ${error_text(err)}")

@@ -1,0 +1,14 @@
+namespace bloodos.sysinfo
+
+test "entry_count counts path segments" {
+    assert entry_count("", ':') == 0
+    assert entry_count("/bin", ':') == 1
+    assert entry_count("/usr/bin:/bin:/usr/local/bin", ':') == 3
+    assert entry_count("/bin:/bin/", ':') == 2
+    assert entry_count("C:\\Windows;C:\\Tools", ';') == 2
+}
+
+test "entry_count ignores empty segments" {
+    assert entry_count("::/bin", ':') == 1
+    assert entry_count("/bin::/sbin", ':') == 2
+}

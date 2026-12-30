@@ -4,6 +4,54 @@ All notable changes to bloodOS are recorded here. The project follows a phased p
 described in [docs/ROADMAP.md](docs/ROADMAP.md); versions below v1.0.0 are
 **experimental** and carry no stability promise.
 
+## [Unreleased] — Phase 1 (in progress)
+
+Phase 1 adds the pure-Blood userspace core and testable kernel-adjacent prototypes.
+**Still not a kernel and not bootable.** The public version and v0.1.0 release remain
+Phase 0; nothing here is released or tagged until approved.
+
+### Added
+
+- **Userspace core modules** with VM tests:
+  - `bloodos.vfs` — in-memory VFS abstraction: `Vfs`, `Entry`, `NodeKind`, `mkdir`,
+    `write`, `read`, `remove`, `children`, `exists`, `is_dir`, `count`, `file_count`,
+    `dir_count`, `total_bytes`, `snapshot`, with normalized paths and parent creation.
+  - `bloodos.proctable` — process table: `spawn`, `get`, `set_state`, `exit`, `reap`,
+    `alive`, `children`, `all`, `state_name`.
+  - `bloodos.sysinfo` — host/config facts: `snapshot`, `os_name`, `cwd`, `home`,
+    `shell`, `tmpdir`, `entry_count` (PATH-style segment counting).
+  - `bloodos.shell` — script line splitting, pipeline splitting, quote-aware
+    tokenization, and `grep_lines` for piped input.
+- **Kernel-adjacent prototypes** (userspace simulations, each with VM tests):
+  - `bloodos.allocs` — first-fit allocator with split, free, coalescing and
+    consistency checking.
+  - `bloodos.ringbuf` — fixed-capacity byte ring buffer with push/pop/peek/overwrite.
+  - `bloodos.schedsim` — round-robin scheduler simulation with quanta and completion
+    ticks.
+  - `bloodos.syscallsim` — syscall dispatch table simulation with Linux x86-64
+    numbers (`read`, `write`, `close`, `getpid`, `exit`, `clock_gettime`, `openat`)
+    and errno-shaped responses.
+- **CLI commands:** `sysinfo`, `vfs demo`, `proc demo`, `alloc-sim`, `sched-sim`,
+  `syscall-sim`, `ring-sim`, `shell [script]`, `grep`, `count`, plus global
+  `-c/--command '<script>'` for scripted pipelines.
+- **Shell/pipeline mode:** `env | grep PATH | count` runs through the shared command
+  dispatche; filters (`grep`, `count`) consume the previous stage's output.
+- **Integration coverage:** the Linux workflow now exercises every new command and
+  the pipeline path in `tests/integration.sh`.
+- **Docs:** updated README, ARCHITECTURE, ROADMAP, SYSCALLS, GAP_ANALYSIS and this
+  changelog for the Phase 1 layer.
+
+### Changed
+
+- Stage label in `bloodos` output is now `phase-1-dev` (version remains `0.1.0`,
+  unreleased). The kernel line still states `none`.
+
+### Still blocked
+
+- Real kernel/boot work (Phase 1 kernel prototypes and Phase 2 drivers): no
+  freestanding target, no inline assembly, no unsafe/volatile raw memory, no raw
+  syscall ABI, no FFI. See `GAP_ANALYSIS.md`.
+
 ## [0.1.0] — 2026-12-31 — Phase 0 (experimental)
 
 First milestone: the pure-Blood userspace layer that every later OS phase will reuse.

@@ -1,0 +1,59 @@
+namespace bloodos.syscallsim
+
+test "getpid returns the simulated process id" {
+    let k = new(8)
+    let r = dispatch(mut k, SYS_GETPID, 0, 0, 0)
+    assert r.error == 0
+    assert r.value == 1
+    assert calls(k) == 1
+}
+
+test "openat allocates and close frees descriptors" {
+    let k = new(8)
+    let a = dispatch(mut k, SYS_OPENAT, 0, 0, 0)
+    assert a.error == 0 && a.value == 3
+    let b = dispatch(mut k, SYS_OPENAT, 0, 0, 0)
+    assert b.error == 0 && b.value == 4
+    assert open_fds(k) == 5
+    let c = dispatch(mut k, SYS_CLOSE, 3, 0, 0)
+    assert c.error == 0
+    let again = dispatch(mut k, SYS_CLOSE, 3, 0, 0)
+    assert again.error == EBADF
+    assert open_fds(k) == 4
+}
+
+test "write and read move bytes through the simulation" {
+    let k = new(8)
+    let w = dispatch(mut k, SYS_WRITE, 1, 5, 0)
+    assert w.error == 0 && w.value == 5
+    assert writes(k) == 5
+    let bad = dispatch(mut k, SYS_WRITE, 9, 5, 0)
+    assert bad.error == EBADF
+    let fed = feed(mut k, "abc")
+    assert fed == 3
+    let r = dispatch(mut k, SYS_READ, 0, 10, 0)
+    assert r.error == 0 && r.value == 3
+    let empty = dispatch(mut k, SYS_READ, 0, 10, 0)
+    assert empty.error == 0 && empty.value == 0
+}
+
+test "clock advances on every call" {
+    let k = new(4)
+    let t1 = dispatch(mut k, SYS_CLOCK_GETTIME, 0, 0, 0)
+    let t2 = dispatch(mut k, SYS_CLOCK_GETTIME, 0, 0, 0)
+    assert t1.value == 1_000_000
+    assert t2.value == 2_000_000
+}
+
+test "unknown syscalls return ENOSYS and exit stops further calls" {
+    let k = new(4)
+    let unknown = dispatch(mut k, 999, 0, 0, 0)
+    assert unknown.error == ENOSYS
+    let gone = dispatch(mut k, SYS_EXIT, 0, 0, 0)
+    assert gone.error == 0
+    assert is_exited(k)
+    let after = dispatch(mut k, SYS_GETPID, 0, 0, 0)
+    assert after.error == EPERM
+    assert syscall_name(SYS_GETPID) == "getpid"
+    assert syscall_name(999) == "unknown"
+}

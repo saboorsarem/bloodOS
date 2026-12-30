@@ -1,4 +1,4 @@
-# Architecture — bloodOS v0.1.0 (Phase 0)
+# Architecture — bloodOS (Phase 0 shipped, Phase 1 in progress)
 
 Phase 0 is a **userspace library layer plus a CLI**. There is no kernel, no bootloader and no syscall table. What exists is the code that every later phase needs to build on, written so that the same modules can be reused once a freestanding Blood target makes kernel work possible.
 
@@ -92,3 +92,83 @@ Because the CLI only ever talks to those services, swapping the host for a kerne
 ## Why there is no kernel in this repository
 
 Blood 0.0.26 targets Linux, macOS, Windows and wasm32 and produces binaries linked against the host C library. It has no `no_std` mode, no inline assembly and no way to emit a bare-metal image. A "kernel" written today would either violate the pure-Blood rule (dropping to C or assembler) or be a lie. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the precise list of missing features and [SYSCALLS.md](SYSCALLS.md) for the host calls in use.
+
+---
+
+## Phase 1 layers (in progress, unreleased)
+
+Phase 1 adds the layer an OS runtime would sit on, plus userspace prototypes of the
+kernel-shaped pieces. Stays deliberately behind the same service seam: the new modules
+are either pure data structures (no host effects at all) or read host facts through
+`std.sys.Env` / `std.sys.Clock`.
+
+```
+                      ┌────────────────────────────────────────────┐
+                      │              src/main.blood                │
+                      │  CLI dispatch · script runner · demos      │
+                      │  -c/--command · grep/count filters         │
+                      └───┬──────────┬──────────┬──────────┬───────┘
+                          │          │          │          │
+             ┌────────────▼──┐ ┌─────▼─────┐ ┌──▼───────┐ ┌▼────────────┐
+             │ shell         │ │ vfs       │ │ proctable│ │ sysinfo     │
+             │ lines, pipes, │ │ in-memory │ │ spawn,   │ │ host facts, │
+             │ tokenize      │ │ tree      │ │ states   │ │ path count  │
+             └───────────────┘ └───────────┘ └──────────┘ └─────────────┘
+                          │
+             ┌────────────▼──────────────────────────────────────────────┐
+             │ Kernel-adjacent prototypes (userspace simulations)        │
+             │  allocs (first-fit free list) · ringbuf (byte ring)      │
+             │  schedsim (round-robin)       · syscallsim (dispatch)    │
+             └───────────────────────────────────────────────────────────┘
+                          │
+             ┌────────────▼──────────────────────────────────────────────┐
+             │ std.sys.* host services (Env · Fs · Clock · Stdio)         │
+             └───────────────────────────────────────────────────────────┘
+```
+
+### Phase 1 modules
+
+| Module | Layer | Pure? | Public surface |
+|---|---|---|---|
+| `vfs.blood` | userspace core | yes | `Vfs`, `Entry`, `NodeKind`, `VfsError`, `new`, `mkdir`, `write`, `read`, `remove`, `children`, `exists`, `is_dir`, `count`, `file_count`, `dir_count`, `total_bytes`, `snapshot` |
+| `proctable.blood` | userspace core | yes | `ProcTable`, `Proc`, `ProcState`, `new`, `spawn`, `get`, `set_state`, `exit`, `reap`, `alive`, `children`, `all`, `state_name` |
+| `sysinfo.blood` | userspace core (host facts) | `std.sys.Env`, `std.sys.Clock` | `HostInfo`, `snapshot`, `os_name`, `cwd`, `home`, `shell`, `tmpdir`, `entry_count` |
+| `shell.blood` | userspace core | yes | `script_lines`, `split_pipeline`, `tokenize`, `grep_lines` |
+| `allocs.blood` | prototype | yes | `Allocator`, `Block`, `new`, `alloc`, `free`, `used_bytes`, `free_bytes`, `largest_free`, `is_consistent` |
+| `ringbuf.blood` | prototype | yes | `RingBuf`, `new`, `push`, `pop`, `peek`, `overwrite`, `write_str`, `read_bytes`, `capacity`, `len`, `is_empty`, `is_full` |
+| `schedsim.blood` | prototype | yes | `Scheduler`, `Task`, `new`, `add`, `step`, `run_to_completion`, `tick`, `quantum_of`, `done_count`, `pending_work` |
+| `syscallsim.blood` | prototype | yes (uses `proctable`, `ringbuf`) | `KernelSim`, `Response`, `dispatch`, `feed`, `syscall_name`, `SYS_*`, errno constants |
+
+### Phase 1 data flow
+
+```
+bloodos -c 'env | grep PATH | count'
+   │
+   ▼
+shell.script_lines → shell.split_pipeline → shell.tokenize
+   │
+   ▼  stage 1: env      → envx.entries()              → "NAME=value\n..."
+   ▼  stage 2: grep PATH → shell.grep_lines(input, …) → matched lines
+   ▼  stage 3: count     → input.lines().len()        → "1\n"
+   │
+   ▼
+stdout (or -o file)
+```
+
+Pipelines are in-process: each stage's returned string becomes the next stage's
+`input`. There are no OS pipes, no subprocesses and no concurrency; it is composition
+of pure functions, which is what the userspace layer can honestly provide before a
+process model exists.
+
+### What is simulated, and what would turn each prototype into a kernel piece
+
+| Prototype | Proves today | Needs to become a kernel piece |
+|---|---|---|
+| `allocs` | first-fit placement, split, coalesce, consistency invariant | raw memory over physical page frames, volatile page-table writes, a boot memory map |
+| `ringbuf` | fixed-capacity FIFO with overwrite | MMIO/console memory, interrupt-safe producer/consumer, volatile access |
+| `schedsim` | round-robin order, quantum accounting, completion ticks | a timer interrupt, context switching, per-task stacks, privilege transitions |
+| `syscallsim` | dispatch-table shape, Linux syscall numbering, errno convention | raw `syscall` entry, user-memory access, a real process/FD table |
+
+Until Blood can compile a freestanding image with inline assembly and unsafe/volatile
+memory (see [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md)), these stay userspace
+simulations — the tests prove their logic, not a kernel.

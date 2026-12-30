@@ -21,7 +21,7 @@ pass() { echo "ok - $*"; }
 
 # 1. Version strings
 "$BIN" version > "$OUT/version.txt"
-[ "$(cat "$OUT/version.txt")" = "bloodOS 0.1.0 (phase-0)" ] || fail "unexpected version output: $(cat "$OUT/version.txt")"
+[ "$(cat "$OUT/version.txt")" = "bloodOS 0.1.0 (phase-1-dev)" ] || fail "unexpected version output: $(cat "$OUT/version.txt")"
 "$BIN" --version > "$OUT/version-flag.txt"
 "$BIN" -V > "$OUT/version-short.txt"
 cmp -s "$OUT/version.txt" "$OUT/version-flag.txt" || fail "--version differs from version"
@@ -41,7 +41,7 @@ pass "help text"
 
 # 3. info reports the honest Phase 0 stage
 "$BIN" info > "$OUT/info.txt"
-grep -q '^bloodOS 0\.1\.0 (phase-0)$' "$OUT/info.txt" || fail "info is missing the version line"
+grep -q '^bloodOS 0\.1\.0 (phase-1-dev)$' "$OUT/info.txt" || fail "info is missing the version line"
 grep -q '^stage ' "$OUT/info.txt" || fail "info is missing the stage line"
 grep -q 'not a bootable kernel' "$OUT/info.txt" || fail "info must state that this is not a kernel"
 grep -q '^kernel        none' "$OUT/info.txt" || fail "info must state that no kernel is present"
@@ -131,10 +131,156 @@ pass "wc"
 
 # 10. -o/--output redirects command output to a file
 "$BIN" -o "$OUT/info-via-file.txt" info
-grep -q "^bloodOS 0.1.0 (phase-0)$" "$OUT/info-via-file.txt" || fail "-o did not write the info output"
+grep -q "^bloodOS 0.1.0 (phase-1-dev)$" "$OUT/info-via-file.txt" || fail "-o did not write the info output"
 "$BIN" --output "$OUT/version-via-file.txt" version
 cmp -s "$OUT/version-via-file.txt" "$OUT/version.txt" || fail "--output did not write the version output"
 pass "output redirection"
+
+# 10b. Phase 1: sysinfo
+"$BIN" sysinfo > "$OUT/sysinfo.txt"
+grep -q '^sysinfo ' "$OUT/sysinfo.txt" || fail "sysinfo header missing"
+grep -q '^kernel        none' "$OUT/sysinfo.txt" || fail "sysinfo must state that no kernel is present"
+grep -q 'not a bootable kernel' "$OUT/sysinfo.txt" || fail "sysinfo must stay honest about the stage"
+grep -q '^path entries ' "$OUT/sysinfo.txt" || fail "sysinfo is missing path entries"
+pass "sysinfo"
+
+# 10c. Phase 1: in-memory VFS demo
+"$BIN" vfs demo > "$OUT/vfs.txt"
+grep -q '^vfs demo ' "$OUT/vfs.txt" || fail "vfs demo header missing"
+grep -q 'cat /etc/motd -> welcome to bloodOS' "$OUT/vfs.txt" || fail "vfs read failed"
+grep -q 'checks: exists /etc/motd true is_dir /etc true' "$OUT/vfs.txt" || fail "vfs checks failed"
+grep -q 'rm /var -> ok' "$OUT/vfs.txt" || fail "vfs remove failed"
+pass "vfs demo"
+
+# 10d. Phase 1: process table demo
+"$BIN" proc demo > "$OUT/proc.txt"
+grep -q 'pid 1 ppid 0 state ready cwd / name init' "$OUT/proc.txt" || fail "proc init row missing"
+grep -q 'pid 2 ppid 1 state running cwd /root name shell' "$OUT/proc.txt" || fail "proc shell row missing"
+grep -q 'total 3 alive 2' "$OUT/proc.txt" || fail "proc totals wrong"
+grep -q 'reap 3 -> true; remaining 2' "$OUT/proc.txt" || fail "proc reap failed"
+pass "proc demo"
+
+# 10e. Phase 1: allocator simulation
+"$BIN" alloc-sim > "$OUT/alloc.txt"
+grep -q 'alloc 16 -> 0' "$OUT/alloc.txt" || fail "alloc first block wrong"
+grep -q 'alloc 8 -> 16' "$OUT/alloc.txt" || fail "alloc second block wrong"
+grep -q 'free 16 -> ok' "$OUT/alloc.txt" || fail "free failed"
+grep -q 'consistent true' "$OUT/alloc.txt" || fail "allocator is inconsistent"
+pass "alloc-sim"
+
+# 10f. Phase 1: scheduler simulation
+"$BIN" sched-sim 2 7 4 5 > "$OUT/sched.txt"
+grep -q 'sched-sim quantum 2 tasks 3 pending 16' "$OUT/sched.txt" || fail "sched-sim header wrong"
+grep -q 'finish pid 2 at tick 10' "$OUT/sched.txt" || fail "sched-sim finish order wrong (pid 2)"
+grep -q 'finish pid 3 at tick 15' "$OUT/sched.txt" || fail "sched-sim finish order wrong (pid 3)"
+grep -q 'finish pid 1 at tick 16' "$OUT/sched.txt" || fail "sched-sim finish order wrong (pid 1)"
+grep -q 'total ticks 16' "$OUT/sched.txt" || fail "sched-sim total ticks wrong"
+pass "sched-sim"
+
+# 10g. Phase 1: syscall dispatch simulation
+"$BIN" syscall-sim > "$OUT/syscall.txt"
+grep -q 'getpid -> ok 1' "$OUT/syscall.txt" || fail "syscall getpid wrong"
+grep -q 'openat -> ok 3' "$OUT/syscall.txt" || fail "syscall openat wrong"
+grep -q 'write fd 1 len 5 -> ok 5' "$OUT/syscall.txt" || fail "syscall write wrong"
+grep -q 'read fd 0 len 8 -> ok 3' "$OUT/syscall.txt" || fail "syscall read wrong"
+grep -q 'close fd 3 -> ok 0' "$OUT/syscall.txt" || fail "syscall close wrong"
+grep -q 'unknown 999 -> error -38' "$OUT/syscall.txt" || fail "syscall ENOSYS wrong"
+grep -q 'exit -> ok 0' "$OUT/syscall.txt" || fail "syscall exit wrong"
+grep -q 'exited true' "$OUT/syscall.txt" || fail "syscall exited flag wrong"
+pass "syscall-sim"
+
+# 10h. Phase 1: ring buffer demo
+"$BIN" ring-sim > "$OUT/ring.txt"
+grep -q 'ring-sim capacity 4' "$OUT/ring.txt" || fail "ring-sim header wrong"
+grep -q 'write abcdef -> stored 4; len 4 full true' "$OUT/ring.txt" || fail "ring-sim write wrong"
+grep -q 'peek -> 97' "$OUT/ring.txt" || fail "ring-sim peek wrong"
+grep -q 'overwrite 65 -> len 4' "$OUT/ring.txt" || fail "ring-sim overwrite wrong"
+grep -q 'drain -> 4 bytes; empty true' "$OUT/ring.txt" || fail "ring-sim drain wrong"
+pass "ring-sim"
+
+# 10i. Phase 1: shell script and pipelines
+cat > "$OUT/script.txt" <<'EOFSCRIPT'
+# phase 1 shell script
+version | count
+env | grep PATH
+path join /etc bloodos
+EOFSCRIPT
+"$BIN" shell "$OUT/script.txt" > "$OUT/shell.txt"
+grep -q '^1
+expect_fail() {
+  local label="$1"; shift
+  set +e
+  "$@" > "$OUT/err.out" 2> "$OUT/err.txt"
+  local rc=$?
+  set -e
+  [ "$rc" -ne 0 ] || fail "$label should have failed"
+  [ -s "$OUT/err.txt" ] || fail "$label produced no stderr message"
+}
+expect_fail "unknown command" "$BIN" wobble
+grep -q 'unknown command wobble' "$OUT/err.txt" || fail "unknown command message missing"
+expect_fail "unknown option" "$BIN" --bogus info
+expect_fail "missing option value" "$BIN" -o
+set +e
+"$BIN" > "$OUT/noargs.out" 2> "$OUT/noargs.err"
+RC=$?
+set -e
+[ "$RC" -eq 0 ] || fail "running with no command should print help and exit 0"
+grep -q 'COMMANDS:' "$OUT/noargs.out" || fail "no-command run printed no usage"
+pass "error paths"
+
+echo "All integration checks passed."
+ "$OUT/shell.txt" || fail "shell pipeline count wrong"
+grep -q '^PATH=' "$OUT/shell.txt" || fail "shell pipeline grep PATH missing"
+grep -q '^/etc/bloodos
+expect_fail() {
+  local label="$1"; shift
+  set +e
+  "$@" > "$OUT/err.out" 2> "$OUT/err.txt"
+  local rc=$?
+  set -e
+  [ "$rc" -ne 0 ] || fail "$label should have failed"
+  [ -s "$OUT/err.txt" ] || fail "$label produced no stderr message"
+}
+expect_fail "unknown command" "$BIN" wobble
+grep -q 'unknown command wobble' "$OUT/err.txt" || fail "unknown command message missing"
+expect_fail "unknown option" "$BIN" --bogus info
+expect_fail "missing option value" "$BIN" -o
+set +e
+"$BIN" > "$OUT/noargs.out" 2> "$OUT/noargs.err"
+RC=$?
+set -e
+[ "$RC" -eq 0 ] || fail "running with no command should print help and exit 0"
+grep -q 'COMMANDS:' "$OUT/noargs.out" || fail "no-command run printed no usage"
+pass "error paths"
+
+echo "All integration checks passed."
+ "$OUT/shell.txt" || fail "shell direct command failed"
+"$BIN" -c 'env | grep PATH | count' > "$OUT/shell-c.txt"
+grep -q '^1
+expect_fail() {
+  local label="$1"; shift
+  set +e
+  "$@" > "$OUT/err.out" 2> "$OUT/err.txt"
+  local rc=$?
+  set -e
+  [ "$rc" -ne 0 ] || fail "$label should have failed"
+  [ -s "$OUT/err.txt" ] || fail "$label produced no stderr message"
+}
+expect_fail "unknown command" "$BIN" wobble
+grep -q 'unknown command wobble' "$OUT/err.txt" || fail "unknown command message missing"
+expect_fail "unknown option" "$BIN" --bogus info
+expect_fail "missing option value" "$BIN" -o
+set +e
+"$BIN" > "$OUT/noargs.out" 2> "$OUT/noargs.err"
+RC=$?
+set -e
+[ "$RC" -eq 0 ] || fail "running with no command should print help and exit 0"
+grep -q 'COMMANDS:' "$OUT/noargs.out" || fail "no-command run printed no usage"
+pass "error paths"
+
+echo "All integration checks passed."
+ "$OUT/shell-c.txt" || fail "-c pipeline wrong"
+pass "shell and pipelines"
 
 # 11. Error paths
 expect_fail() {

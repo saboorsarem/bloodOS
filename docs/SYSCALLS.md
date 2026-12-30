@@ -96,3 +96,32 @@ Three toolchain facts, none of them about design:
 3. **No raw instruction emission.** There is no intrinsic to emit `syscall`, `int 0x80`, `sti`/`cli` or an `iretq`.
 
 The full list of what Blood would need is in [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md).
+
+---
+
+## Phase 1 — what changed in the coverage map
+
+Phase 1 did not move any real syscall from BLOCKED to SUPPORTED: bloodOS still has no
+kernel, so no syscall is issued by bloodOS itself. What Phase 1 adds is a
+**userspace simulation** of the dispatch surface, in `src/syscallsim.blood`, so the
+table shape and conventions can be tested before a kernel exists.
+
+| Simulated call | Linux x86-64 nr | Simulation behaviour | Status in a real kernel |
+|---|---|---|---|
+| `read` | 0 | pops bytes from the simulated stdin ring (fd 0) | BLOCKED — needs process + FD table + user memory |
+| `write` | 1 | counts bytes written to fd 1/2, updates a write counter | BLOCKED — same |
+| `close` | 3 | frees a simulated descriptor (fd ≥ 3) | BLOCKED — same |
+| `getpid` | 39 | returns the simulated init pid (1) | BLOCKED — needs a process table backing it |
+| `exit` | 60 | marks the simulated process exited | BLOCKED — same |
+| `clock_gettime` | 228 | returns advancing nanosecond counter | BLOCKED — needs a timer tick |
+| `openat` | 257 | allocates the next free descriptor ≥ 3 | BLOCKED — needs a path/VFS layer |
+| unknown number | — | returns `-ENOSYS` (-38) | BLOCKED — same |
+
+The simulator returns the errno-shaped errors `EPERM`, `EBADF`, `ENOENT`, `EINVAL`,
+`EAGAIN`, `ENOSYS` so the dispatch contract is exercised in VM tests. It does not
+issue a `syscall` instruction, does not touch user memory and does not run privileged
+code. Pointer-bearing arguments (paths, buffers) are placeholders until Blood has a
+raw syscall ABI.
+
+Pipes in `bloodos shell` / `-c` are **in-process string composition**, not the
+`pipe`/`pipe2` syscalls: each stage's output text becomes the next stage's input.

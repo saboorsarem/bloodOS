@@ -1,0 +1,125 @@
+namespace bloodos.allocs
+
+/// A contiguous block of the simulated arena.
+@derive(Copy, Show)
+pub struct Block {
+    pub start: u64 = 0
+    pub size: u64 = 0
+    pub used: bool = false
+}
+
+/// First-fit free-list allocator over a flat arena. Prototype of the early
+/// kernel allocator: allocation, freeing and coalescing adjacent free blocks.
+pub struct Allocator {
+    blocks: Vec<Block> = []
+    arena: u64 = 0
+}
+
+pub fn new(arena_size: u64) -> Allocator {
+    let blocks = Vec.new<Block>()
+    if arena_size > 0 { blocks.push(Block { start: 0, size: arena_size, used: false }) }
+    Allocator { blocks: blocks, arena: arena_size }
+}
+
+pub fn arena_size(a: Allocator) -> u64 {
+    a.arena
+}
+
+/// Allocate `size` bytes with first-fit. Returns the block start or None.
+pub fn alloc(mut a: Allocator, size: u64) -> Option<u64> {
+    if size == 0 { return .None }
+    for i in 0..a.blocks.len() {
+        if a.blocks[i].used || a.blocks[i].size < size { continue }
+        let start = a.blocks[i].start
+        let block_size = a.blocks[i].size
+        let next = Vec.new<Block>()
+        for j in 0..a.blocks.len() {
+            if j == i {
+                next.push(Block { start: start, size: size, used: true })
+                if block_size > size {
+                    next.push(Block { start: start + size, size: block_size - size, used: false })
+                }
+            } else {
+                let b = a.blocks[j]
+                next.push(Block { start: b.start, size: b.size, used: b.used })
+            }
+        }
+        a.blocks = next
+        return .Some(start)
+    }
+    .None
+}
+
+fn coalesce(mut a: Allocator) {
+    let merged = Vec.new<Block>()
+    for b in a.blocks {
+        if !b.used && merged.len() > 0 {
+            let last = merged[merged.len() - 1]
+            if !last.used && last.start + last.size == b.start {
+                merged[merged.len() - 1] = Block { start: last.start, size: last.size + b.size, used: false }
+                continue
+            }
+        }
+        merged.push(Block { start: b.start, size: b.size, used: b.used })
+    }
+    a.blocks = merged
+}
+
+/// Free the block starting at `addr` and coalesce neighbours.
+pub fn free(mut a: Allocator, addr: u64) -> bool {
+    let found = for i in 0..a.blocks.len() {
+        if a.blocks[i].start == addr && a.blocks[i].used {
+            let b = a.blocks[i]
+            a.blocks[i] = Block { start: b.start, size: b.size, used: false }
+            break true
+        }
+    } else { false }
+    if found { coalesce(mut a) }
+    found
+}
+
+pub fn used_bytes(a: Allocator) -> u64 {
+    let n: u64 = 0
+    for b in a.blocks {
+        if b.used { n += b.size }
+    }
+    n
+}
+
+pub fn free_bytes(a: Allocator) -> u64 {
+    let n: u64 = 0
+    for b in a.blocks {
+        if !b.used { n += b.size }
+    }
+    n
+}
+
+pub fn block_count(a: Allocator) -> u64 {
+    a.blocks.len()
+}
+
+pub fn free_block_count(a: Allocator) -> u64 {
+    let n: u64 = 0
+    for b in a.blocks {
+        if !b.used { n += 1 }
+    }
+    n
+}
+
+pub fn largest_free(a: Allocator) -> u64 {
+    let best: u64 = 0
+    for b in a.blocks {
+        if !b.used && b.size > best { best = b.size }
+    }
+    best
+}
+
+/// True when blocks tile the arena with no gaps or overlaps.
+pub fn is_consistent(a: Allocator) -> bool {
+    let pos: u64 = 0
+    for b in a.blocks {
+        if b.start != pos || b.size == 0 { return false }
+        pos = b.start + b.size
+    }
+    pos == a.arena
+}

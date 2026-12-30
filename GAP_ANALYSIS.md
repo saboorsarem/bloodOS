@@ -102,3 +102,50 @@ When a new Blood release ships, rerun the Phase 1 probes referenced in
 [docs/ROADMAP.md](docs/ROADMAP.md). If `asm`, freestanding targets, or volatile memory
 land in the language, update the table above and move the matching phase from
 "blocked" to "startable" in the same commit.
+
+---
+
+## Phase 1 verification — what was tested in userspace, what stays blocked
+
+Phase 1 (unreleased) built the parts of the OS that Blood 0.0.26 can actually
+express and test. Nothing in the gap below was removed; Phase 1 simply filled the
+space between "userspace utilities" and "kernel".
+
+### Built and VM-tested on the host (not blocked)
+
+- In-memory VFS abstraction (`vfs`) — path normalization, files/dirs, listing,
+  tree removal.
+- Process table (`proctable`) — spawn, state transitions, exit, reap, children.
+- Host/config facts (`sysinfo`) — env-derived OS/home/shell/tmpdir, PATH counting.
+- Shell/pipeline layer (`shell`) + CLI `shell` / `-c` — in-process composition.
+- Allocator prototype (`allocs`), ring buffer (`ringbuf`), round-robin scheduler
+  simulation (`schedsim`), syscall dispatch simulation (`syscallsim`).
+
+These prove the data structures and interfaces. They do not prove a kernel.
+
+### Still BLOCKED for real kernel prototypes / Phase 2 — exact Blood changes needed
+
+| # | Blood change needed | Exact ask | Unblocks |
+|---|---|---|---|
+| 1 | Freestanding target | a `--target freestanding` (or `none`) that emits an object/ELF with no libc and no runtime prologue | Phase 1C boot path, Phase 2 kernel image |
+| 2 | Custom entry point and linker layout | a way to name the entry symbol (`_start` / boot stub) and control section placement/load address | Boot entry, `0x7C00` or ELF entry |
+| 3 | Inline assembly (or privileged intrinsics) | an `asm { ... }` construct or builtins for `lgdt`, `lidt`, `sti`, `cli`, `hlt`, `iretq`, `invlpg`, `syscall` and register saves | IDT/GDT setup, interrupt returns, syscall entry, context switch |
+| 4 | Unsafe / raw memory access | `unsafe` blocks or explicit raw pointer load/store with volatile qualifiers and integer↔pointer conversions | Page tables, physical frame allocator, MMIO, descriptor tables |
+| 5 | No-allocation runtime mode | a `no_std`/no-alloc build mode (or explicit allocator hook) so early boot never calls the host allocator | Early boot, panic path, kernel heap design |
+| 6 | Raw syscall / ABI layer | a way to issue a syscall by number with register arguments and receive a value/errno, plus a way to enter the kernel from user mode | Phase 3 Linux ABI compatibility |
+| 7 | Volatile MMIO and port I/O | volatile typed loads/stores at fixed addresses, and `in`/`out` if port I/O is used | Serial console, timer, keyboard, PCI |
+| 8 | Interrupt/exception hook model | a way to install handlers for hardware interrupts and CPU faults | Phase 2 interrupts, timer tick, scheduler |
+| 9 | Concurrency usable without a host | a kernel-safe task/context primitive (host `std.tasks` cannot run in ring 0) | Scheduler, per-process execution |
+| 10 | Documented struct layout guarantees | stable layout for structs used at hardware boundaries (GDT/IDT/page-table entries) | Hardware interface structs |
+
+**Project rule stays:** FFI is not an acceptable workaround. BloodOS does not add C,
+Rust, TypeScript, Node or `extern` bindings; if Blood cannot express something, the
+gap stays documented here until a Blood release adds the capability.
+
+### What Phase 2 will need that Phase 1 prototypes already shape
+
+- `allocs` → physical frame allocator once raw memory and the boot memory map exist.
+- `ringbuf` → console/log ring once MMIO serial output exists.
+- `schedsim` → real scheduler once a timer interrupt and context switch exist.
+- `syscallsim` → syscall table once `syscall` entry and user-memory access exist.
+- `vfs` / `proctable` → kernel-backed VFS and process table once the kernel owns memory.

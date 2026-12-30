@@ -1,0 +1,177 @@
+namespace bloodos.syscallsim
+
+/// Linux x86-64 syscall numbers, kept only as labels for the simulation.
+pub const SYS_READ: u64 = 0
+pub const SYS_WRITE: u64 = 1
+pub const SYS_CLOSE: u64 = 3
+pub const SYS_GETPID: u64 = 39
+pub const SYS_EXIT: u64 = 60
+pub const SYS_CLOCK_GETTIME: u64 = 228
+pub const SYS_OPENAT: u64 = 257
+
+/// Negative errno values, mirrored so the simulator speaks the same shape.
+pub const EPERM: i64 = -1
+pub const ENOENT: i64 = -2
+pub const EBADF: i64 = -9
+pub const EAGAIN: i64 = -11
+pub const EINVAL: i64 = -22
+pub const ENOSYS: i64 = -38
+
+@derive(Copy, Show)
+pub struct Response {
+    pub value: i64 = 0
+    pub error: i64 = 0
+}
+
+fn ok(value: i64) -> Response {
+    Response { value: value, error: 0 }
+}
+
+fn err(code: i64) -> Response {
+    Response { value: 0, error: code }
+}
+
+/// A userspace simulation of a syscall dispatch table. It exercises the shape a
+/// kernel entry would have — number, three argument registers, value + errno — on
+/// top of the same process table and ring buffer the rest of Phase 1 uses.
+/// Pointer arguments (paths, buffers) are placeholders: Blood 0.0.26 has no user
+/// memory or raw register ABI to pass them through yet.
+pub struct KernelSim {
+    procs: bloodos.proctable.ProcTable,
+    current_pid: u64 = 1,
+    fds: Vec<u64> = []
+    console_in: bloodos.ringbuf.RingBuf
+    clock_ns: i64 = 0
+    writes: u64 = 0
+    calls: u64 = 0
+    exited: bool = false
+}
+
+pub fn new(console_capacity: u64) -> KernelSim {
+    let procs = bloodos.proctable.new()
+    let pid = bloodos.proctable.spawn(mut procs, "init", 0, "/")
+    let fds = Vec.new<u64>()
+    fds.push(0)
+    fds.push(1)
+    fds.push(2)
+    KernelSim {
+        procs: procs,
+        current_pid: pid,
+        fds: fds,
+        console_in: bloodos.ringbuf.new(console_capacity),
+        clock_ns: 0,
+        writes: 0,
+        calls: 0,
+        exited: false,
+    }
+}
+
+pub fn syscall_name(nr: u64) -> str {
+    if nr == SYS_READ { return "read" }
+    if nr == SYS_WRITE { return "write" }
+    if nr == SYS_CLOSE { return "close" }
+    if nr == SYS_GETPID { return "getpid" }
+    if nr == SYS_EXIT { return "exit" }
+    if nr == SYS_CLOCK_GETTIME { return "clock_gettime" }
+    if nr == SYS_OPENAT { return "openat" }
+    "unknown"
+}
+
+pub fn pid(k: KernelSim) -> u64 {
+    k.current_pid
+}
+
+pub fn calls(k: KernelSim) -> u64 {
+    k.calls
+}
+
+pub fn writes(k: KernelSim) -> u64 {
+    k.writes
+}
+
+pub fn is_exited(k: KernelSim) -> bool {
+    k.exited
+}
+
+pub fn open_fds(k: KernelSim) -> u64 {
+    k.fds.len()
+}
+
+/// Push bytes into the simulated stdin ring, as a keyboard or pipe would.
+pub fn feed(mut k: KernelSim, data: str) -> u64 {
+    bloodos.ringbuf.write_str(mut k.console_in, data)
+}
+
+fn has_fd(k: KernelSim, fd: u64) -> bool {
+    for open in k.fds {
+        if open == fd { return true }
+    }
+    false
+}
+
+fn next_fd(k: KernelSim) -> u64 {
+    let cand: u64 = 3
+    while has_fd(k, cand) { cand += 1 }
+    cand
+}
+
+fn remove_fd(mut k: KernelSim, fd: u64) -> bool {
+    let kept = Vec.new<u64>()
+    let found = false
+    for open in k.fds {
+        if open == fd { found = true; continue }
+        kept.push(open)
+    }
+    k.fds = kept
+    found
+}
+
+fn read_call(mut k: KernelSim, fd: u64, count: u64) -> Response {
+    if fd != 0 { return err(EBADF) }
+    let got = bloodos.ringbuf.read_bytes(mut k.console_in, count)
+    if got.len() == 0 { return ok(0) }
+    ok(got.len().to_i64())
+}
+
+fn write_call(mut k: KernelSim, fd: u64, count: u64) -> Response {
+    if fd != 1 && fd != 2 { return err(EBADF) }
+    k.writes += count
+    ok(count.to_i64())
+}
+
+fn open_call(mut k: KernelSim) -> Response {
+    let fd = next_fd(k)
+    k.fds.push(fd)
+    ok(fd.to_i64())
+}
+
+fn close_call(mut k: KernelSim, fd: u64) -> Response {
+    if fd < 3 { return err(EPERM) }
+    if !remove_fd(mut k, fd) { return err(EBADF) }
+    ok(0)
+}
+
+/// Dispatch one syscall by number. Returns a Response with `error == 0` on success.
+pub fn dispatch(mut k: KernelSim, nr: u64, a0: u64, a1: u64, a2: u64) -> Response {
+    k.calls += 1
+    if k.exited { return err(EPERM) }
+    let _ = a2
+    if nr == SYS_READ { return read_call(mut k, a0, a1) }
+    if nr == SYS_WRITE { return write_call(mut k, a0, a1) }
+    if nr == SYS_OPENAT {
+        if a0 == 1000 { return err(ENOENT) }
+        return open_call(mut k)
+    }
+    if nr == SYS_CLOSE { return close_call(mut k, a0) }
+    if nr == SYS_GETPID { return ok(k.current_pid.to_i64()) }
+    if nr == SYS_CLOCK_GETTIME {
+        k.clock_ns += 1_000_000
+        return ok(k.clock_ns)
+    }
+    if nr == SYS_EXIT {
+        k.exited = true
+        let _ = bloodos.proctable.exit(mut k.procs, k.current_pid)
+        return ok(0)
+    }
+    err(ENOSYS)
+}

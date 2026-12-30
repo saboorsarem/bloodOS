@@ -1,0 +1,104 @@
+namespace bloodos.proctable
+
+@derive(Copy, Eq, Show)
+pub enum ProcState { Ready, Running, Sleeping, Exited }
+
+@derive(Show)
+pub struct Proc {
+    pub pid: u64 = 0
+    pub ppid: u64 = 0
+    pub name: str = ""
+    pub state: ProcState = ProcState.Ready
+    pub cwd: str = "/"
+}
+
+/// Userspace process-table abstraction: the bookkeeping a kernel would keep, kept
+/// in normal memory until Blood can run it without a host.
+pub struct ProcTable {
+    procs: Vec<Proc> = []
+    next_pid: u64 = 1
+}
+
+pub fn new() -> ProcTable {
+    ProcTable { procs: Vec.new<Proc>(), next_pid: 1 }
+}
+
+pub fn state_name(s: ProcState) -> str {
+    match s {
+        ProcState.Ready => "ready"
+        ProcState.Running => "running"
+        ProcState.Sleeping => "sleeping"
+        ProcState.Exited => "exited"
+    }
+}
+
+/// Add a process and return its pid.
+pub fn spawn(mut t: ProcTable, name: str, ppid: u64, cwd: str) -> u64 {
+    let pid = t.next_pid
+    t.next_pid += 1
+    t.procs.push(Proc { pid: pid, ppid: ppid, name: name.clone(), state: ProcState.Ready, cwd: cwd.clone() })
+    pid
+}
+
+pub fn get(t: ProcTable, pid: u64) -> Option<Proc> {
+    for p in t.procs {
+        if p.pid == pid { return .Some(Proc { pid: p.pid, ppid: p.ppid, name: p.name.clone(), state: p.state, cwd: p.cwd.clone() }) }
+    }
+    .None
+}
+
+pub fn set_state(mut t: ProcTable, pid: u64, move state: ProcState) -> bool {
+    for i in 0..t.procs.len() {
+        if t.procs[i].pid == pid {
+            t.procs[i].state = state
+            return true
+        }
+    }
+    false
+}
+
+pub fn exit(mut t: ProcTable, pid: u64) -> bool {
+    set_state(mut t, pid, move ProcState.Exited)
+}
+
+/// Remove a process from the table entirely.
+pub fn reap(mut t: ProcTable, pid: u64) -> bool {
+    let kept = Vec.new<Proc>()
+    let found = false
+    for p in t.procs {
+        if p.pid == pid { found = true; continue }
+        kept.push(Proc { pid: p.pid, ppid: p.ppid, name: p.name.clone(), state: p.state, cwd: p.cwd.clone() })
+    }
+    t.procs = kept
+    found
+}
+
+pub fn len(t: ProcTable) -> u64 {
+    t.procs.len()
+}
+
+pub fn alive(t: ProcTable) -> u64 {
+    let n: u64 = 0
+    for p in t.procs {
+        if !(p.state is ProcState.Exited) { n += 1 }
+    }
+    n
+}
+
+pub fn children(t: ProcTable, ppid: u64) -> Vec<Proc> {
+    let out = Vec.new<Proc>()
+    for p in t.procs {
+        if p.ppid == ppid {
+            out.push(Proc { pid: p.pid, ppid: p.ppid, name: p.name.clone(), state: p.state, cwd: p.cwd.clone() })
+        }
+    }
+    out
+}
+
+pub fn all(t: ProcTable) -> Vec<Proc> {
+    let out = Vec.new<Proc>()
+    for p in t.procs {
+        out.push(Proc { pid: p.pid, ppid: p.ppid, name: p.name.clone(), state: p.state, cwd: p.cwd.clone() })
+    }
+    out
+}

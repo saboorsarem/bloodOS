@@ -1,0 +1,94 @@
+namespace bloodos.ringbuf
+
+/// Fixed-capacity byte ring buffer. This is the shape a console/log ring would
+/// have in a kernel; here it lives in normal memory and is VM-testable.
+pub struct RingBuf {
+    cells: Vec<u8> = []
+    head: u64 = 0
+    count: u64 = 0
+}
+
+pub fn new(capacity: u64) -> RingBuf {
+    let cells = Vec.new<u8>()
+    for _ in 0..capacity { cells.push(0) }
+    RingBuf { cells: cells, head: 0, count: 0 }
+}
+
+pub fn capacity(r: RingBuf) -> u64 {
+    r.cells.len()
+}
+
+pub fn len(r: RingBuf) -> u64 {
+    r.count
+}
+
+pub fn is_empty(r: RingBuf) -> bool {
+    r.count == 0
+}
+
+pub fn is_full(r: RingBuf) -> bool {
+    r.cells.len() > 0 && r.count == r.cells.len()
+}
+
+/// Append a byte. Returns false when the buffer is full and nothing changed.
+pub fn push(mut r: RingBuf, byte: u8) -> bool {
+    let cap = r.cells.len()
+    if cap == 0 || r.count == cap { return false }
+    let idx = (r.head + r.count) % cap
+    r.cells[idx] = byte
+    r.count += 1
+    true
+}
+
+/// Append a byte, overwriting the oldest one when the buffer is full.
+pub fn overwrite(mut r: RingBuf, byte: u8) {
+    let cap = r.cells.len()
+    if cap == 0 { return }
+    if r.count == cap {
+        let idx = (r.head + r.count) % cap
+        r.cells[idx] = byte
+        r.head = (r.head + 1) % cap
+        return
+    }
+    let _ = push(mut r, byte)
+}
+
+/// Remove and return the oldest byte.
+pub fn pop(mut r: RingBuf) -> Option<u8> {
+    if r.count == 0 { return .None }
+    let cap = r.cells.len()
+    let b = r.cells[r.head]
+    r.head = (r.head + 1) % cap
+    r.count -= 1
+    .Some(b)
+}
+
+/// Look at the oldest byte without removing it.
+pub fn peek(r: RingBuf) -> Option<u8> {
+    if r.count == 0 { return .None }
+    .Some(r.cells[r.head])
+}
+
+/// Push as many bytes of `data` as fit; returns how many were stored.
+pub fn write_str(mut r: RingBuf, data: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..data.len() {
+        if !push(mut r, data.byte(i)) { break }
+        n += 1
+    }
+    n
+}
+
+/// Pop up to `max` bytes. No allocation; caller owns the returned vector.
+pub fn read_bytes(mut r: RingBuf, max: u64) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    while out.len() < max {
+        let next = pop(mut r)
+        if next is .Some(b) {
+            out.push(b)
+        } else {
+            break
+        }
+    }
+    out
+}

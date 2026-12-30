@@ -1,0 +1,191 @@
+namespace bloodos.vfs
+
+@derive(Eq, Show)
+pub enum VfsError {
+    Exists { path: str }
+    NotFound { path: str }
+    NotDir { path: str }
+    IsDir { path: str }
+    Root { path: str }
+}
+
+/// A node in the in-memory VFS. `data` is empty for directories.
+@derive(Eq, Show)
+pub struct Entry {
+    pub path: str = ""
+    pub kind: NodeKind = NodeKind.Dir
+    pub data: str = ""
+}
+
+@derive(Copy, Eq, Show)
+pub enum NodeKind { File, Dir }
+
+/// In-memory, flat-path VFS used to exercise the API shape a kernel VFS will need.
+/// Paths are normalized lexically; writing a file creates its parent directories.
+/// This is userspace data, not a filesystem the host can mount.
+pub struct Vfs {
+    entries: Vec<Entry> = []
+}
+
+fn clean(path: str) -> str {
+    if path.is_empty() { return "/" }
+    let rooted = if path.starts_with("/") { path.clone() } else { "/${path}".clone() }
+    let normalized = bloodos.paths.normalize(rooted)
+    if normalized.is_empty() || normalized == "." { return "/" }
+    normalized
+}
+
+fn find_index(vfs: Vfs, path: str) -> Option<u64> {
+    for i in 0..vfs.entries.len() {
+        if vfs.entries[i].path == path { return .Some(i) }
+    }
+    .None
+}
+
+fn kind_at(vfs: Vfs, path: str) -> Option<NodeKind> {
+    match find_index(vfs, path) {
+        .Some(i) => .Some(vfs.entries[i].kind)
+        .None => .None
+    }
+}
+
+/// Create an empty VFS containing only the root directory `/`.
+pub fn new() -> Vfs {
+    let entries = Vec.new<Entry>()
+    entries.push(Entry { path: "/", kind: NodeKind.Dir, data: "" })
+    Vfs { entries: entries }
+}
+
+/// Number of nodes currently stored, including root.
+pub fn count(vfs: Vfs) -> u64 {
+    vfs.entries.len()
+}
+
+pub fn file_count(vfs: Vfs) -> u64 {
+    let n: u64 = 0
+    for e in vfs.entries {
+        if e.kind is NodeKind.File { n += 1 }
+    }
+    n
+}
+
+pub fn dir_count(vfs: Vfs) -> u64 {
+    let n: u64 = 0
+    for e in vfs.entries {
+        if e.kind is NodeKind.Dir { n += 1 }
+    }
+    n
+}
+
+pub fn total_bytes(vfs: Vfs) -> u64 {
+    let n: u64 = 0
+    for e in vfs.entries {
+        if e.kind is NodeKind.File { n += e.data.len() }
+    }
+    n
+}
+
+pub fn exists(vfs: Vfs, path: str) -> bool {
+    find_index(vfs, clean(path)) is .Some(_)
+}
+
+pub fn is_dir(vfs: Vfs, path: str) -> bool {
+    kind_at(vfs, clean(path)) is .Some(NodeKind.Dir)
+}
+
+fn ensure_parents(mut vfs: Vfs, path: str) fails { VfsError } {
+    let segs = bloodos.paths.segments(path)
+    if segs.len() <= 1 { return }
+    let acc = ""
+    for i in 0..segs.len() - 1 {
+        acc = if acc.is_empty() { "/${segs[i]}".clone() } else { "${acc}/${segs[i]}".clone() }
+        let found = find_index(vfs, acc)
+        if found is .Some(idx) {
+            if !(vfs.entries[idx].kind is NodeKind.Dir) {
+                fail VfsError.NotDir { path: acc.clone() }
+            }
+            continue
+        }
+        vfs.entries.push(Entry { path: acc.clone(), kind: NodeKind.Dir, data: "" })
+    }
+}
+
+/// Create a directory (and any missing parents). Fails if it already exists.
+pub fn mkdir(mut vfs: Vfs, path: str) -> bool fails { VfsError } {
+    let p = clean(path)
+    if find_index(vfs, p) is .Some(_) { fail VfsError.Exists { path: p.clone() } }
+    ensure_parents(mut vfs, p)?
+    vfs.entries.push(Entry { path: p.clone(), kind: NodeKind.Dir, data: "" })
+    true
+}
+
+/// Create or overwrite a file. Parent directories are created as needed.
+pub fn write(mut vfs: Vfs, path: str, data: str) -> bool fails { VfsError } {
+    let p = clean(path)
+    if p == "/" { fail VfsError.IsDir { path: p.clone() } }
+    ensure_parents(mut vfs, p)?
+    let found = find_index(vfs, p)
+    if found is .Some(idx) {
+        let i = idx
+        if vfs.entries[i].kind is NodeKind.Dir { fail VfsError.IsDir { path: p.clone() } }
+        vfs.entries[i].data = data.clone()
+        return true
+    }
+    vfs.entries.push(Entry { path: p.clone(), kind: NodeKind.File, data: data.clone() })
+    true
+}
+
+/// Read a file's text. Directories have no data, so they return None.
+pub fn read(vfs: Vfs, path: str) -> Option<str> {
+    let p = clean(path)
+    if find_index(vfs, p) is .Some(idx) {
+        let e = vfs.entries[idx]
+        if e.kind is NodeKind.File { return .Some(e.data.clone()) }
+    }
+    .None
+}
+
+/// Direct children of a directory, sorted by path.
+pub fn children(vfs: Vfs, dir: str) -> Vec<Entry> {
+    let d = clean(dir)
+    let names = Vec.new<str>()
+    for e in vfs.entries {
+        if e.path == "/" { continue }
+        if bloodos.paths.dirname(e.path) == d { names.push(e.path.clone()) }
+    }
+    names.sort()
+    let out = Vec.new<Entry>()
+    for name in names {
+        let found = find_index(vfs, name)
+        if found is .Some(idx) {
+            let e = vfs.entries[idx]
+            out.push(Entry { path: e.path.clone(), kind: e.kind, data: e.data.clone() })
+        }
+    }
+    out
+}
+
+/// Remove a file, or a directory and everything below it.
+pub fn remove(mut vfs: Vfs, path: str) -> bool fails { VfsError } {
+    let p = clean(path)
+    if p == "/" { fail VfsError.Root { path: p.clone() } }
+    if find_index(vfs, p) is .None { fail VfsError.NotFound { path: p.clone() } }
+    let prefix = "${p}/".clone()
+    let kept = Vec.new<Entry>()
+    for e in vfs.entries {
+        if e.path == p { continue }
+        if e.path.starts_with(prefix) { continue }
+        kept.push(Entry { path: e.path.clone(), kind: e.kind, data: e.data.clone() })
+    }
+    vfs.entries = kept
+    true
+}
+
+/// Every node in creation order, including root.
+pub fn snapshot(vfs: Vfs) -> Vec<Entry> {
+    let out = Vec.new<Entry>()
+    for e in vfs.entries {
+        out.push(Entry { path: e.path.clone(), kind: e.kind, data: e.data.clone() })
+    }
+    out
+}
