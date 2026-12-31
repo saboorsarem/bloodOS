@@ -158,6 +158,12 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 - `fork` cloning a process address space, `exec` replacing the image with a built-in
   program blob, user `open()` backed by files published from the Blood VFS, and
   page-table reclamation on exit (`churn N` test).
+- ELF64 program loader for `exec` (`user/init.S` built at build time and embedded as
+  `init.elf`) with argv/env, `wait(pid, &status)` + parent tracking, and a user FD
+  surface: `open` (O_CREAT), `write`, `read`, `close`, `readdir`, `unlink` over
+  the hosted VFS table.
+- Per-CPU GS state (`cpu_local` + `swapgs` on every user↔kernel transition) for the
+  `syscall`/`sysret` path.
 - Shell commands: `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
 - Kernel-resident process table (6 thread slots) and an in-memory VFS (8 entries,
@@ -168,9 +174,9 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   code 35.
 
 **Not yet delivered (still BLOCKED / static):**
-- ELF loader and arbitrary binaries; full FD surface (write/readdir/unlink), `wait` syscall, copy-on-write fork.
+- Dynamic ELF (PT_INTERP, relocations, ASLR) and copy-on-write fork; bidirectional VFS/FD sync with the Blood shell VFS.
 - Per-process address spaces, capability/quota enforcement.
-- Per-CPU GS state for a multicore-safe `syscall` path, byte-level quotas, kernel-fault recovery.
+- SMP/AP bring-up (the per-CPU GS shape exists, but there is no locking or AP startup), byte-level quotas, kernel-fault recovery.
 - Persistent filesystem and block driver (NVMe/ATA).
 - SMP bring-up.
 

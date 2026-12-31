@@ -13,6 +13,43 @@ typedef unsigned long long u64;
 typedef long long i64;
 typedef unsigned long usize;
 
+#include "initrd.h"
+
+struct elf64_ehdr {
+    u8 ident[16];
+    u16 type;
+    u16 machine;
+    u32 version;
+    u64 entry;
+    u64 phoff;
+    u64 shoff;
+    u32 flags;
+    u16 ehsize;
+    u16 phentsize;
+    u16 phnum;
+    u16 shentsize;
+    u16 shnum;
+    u16 shstrndx;
+} __attribute__((packed));
+
+struct elf64_phdr {
+    u32 type;
+    u32 flags;
+    u64 offset;
+    u64 vaddr;
+    u64 paddr;
+    u64 filesz;
+    u64 memsz;
+    u64 align;
+} __attribute__((packed));
+
+/* per-CPU state reached through the GS base inside the syscall entry stub */
+struct cpu_local {
+    u64 kstack_top;
+    u64 user_rsp;
+};
+static struct cpu_local cpu0;
+
 static inline void outb(u16 port, u8 value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
@@ -130,6 +167,7 @@ struct fdentry {
     u64 len;
     u64 off;
     const char *name;
+    u64 hidx; /* hosted index for writable files, (u64)-1 for read-only */
 };
 
 struct thread {
@@ -144,6 +182,8 @@ struct thread {
     u64 kstack_top;
     u64 caps;
     volatile u64 exit_code;
+    u64 parent; /* pid of the forking process, 0 for processes started by the shell */
+    u64 reaped;
     struct fdentry fds[FD_MAX];
 };
 
@@ -189,9 +229,6 @@ extern u64 pml4_table[512];
 extern u64 pd_table[512];
 static u64 kernel_cr3 = 0;
 
-/* read by the syscall/sysret entry stub in boot.S */
-u64 bloodos_current_kstack_top = 0;
-u64 bloodos_saved_user_rsp = 0;
 
 static inline void wrmsr(u32 msr, u64 val) {
     __asm__ volatile("wrmsr" : : "c"(msr), "a"((u32)val), "d"((u32)(val >> 32)));
@@ -213,6 +250,11 @@ static void syscall_msr_init(void) {
     wrmsr(0xC0000082, (u64)&bloodos_syscall_entry);
     /* SFMASK: clear IF and DF on entry */
     wrmsr(0xC0000084, 0x600);
+    /* per-CPU GS: kernel mode sees cpu0 through GS, swapgs in user mode restores it */
+    cpu0.kstack_top = 0;
+    cpu0.user_rsp = 0;
+    wrmsr(0xC0000101, (u64)&cpu0);  /* IA32_GS_BASE */
+    wrmsr(0xC0000102, 0);           /* IA32_KERNEL_GS_BASE */
 }
 
 /* page-table pages for per-process address spaces (3 pages per process);
@@ -261,6 +303,9 @@ extern u8 bloodos_ublob_read0_start[], bloodos_ublob_read0_end[];
 extern u8 bloodos_ublob_fork_start[], bloodos_ublob_fork_end[];
 extern u8 bloodos_ublob_exec_start[], bloodos_ublob_exec_end[];
 extern u8 bloodos_ublob_sysq_start[], bloodos_ublob_sysq_end[];
+extern u8 bloodos_ublob_waitfork_start[], bloodos_ublob_waitfork_end[];
+extern u8 bloodos_ublob_fdops_start[], bloodos_ublob_fdops_end[];
+extern u8 bloodos_ublob_loader_start[], bloodos_ublob_loader_end[];
 
 struct ublob {
     const char *name;
@@ -280,6 +325,9 @@ static const struct ublob ublobs[] = {
     { "fork", bloodos_ublob_fork_start, bloodos_ublob_fork_end, CAP_CONSOLE | CAP_TICKS },
     { "exec", bloodos_ublob_exec_start, bloodos_ublob_exec_end, CAP_CONSOLE | CAP_TICKS },
     { "sysq", bloodos_ublob_sysq_start, bloodos_ublob_sysq_end, CAP_CONSOLE | CAP_TICKS },
+    { "waitfork", bloodos_ublob_waitfork_start, bloodos_ublob_waitfork_end, CAP_CONSOLE | CAP_TICKS },
+    { "fdops", bloodos_ublob_fdops_start, bloodos_ublob_fdops_end, CAP_CONSOLE | CAP_VFS | CAP_TICKS },
+    { "loader", bloodos_ublob_loader_start, bloodos_ublob_loader_end, CAP_CONSOLE | CAP_TICKS },
 };
 
 #define UBLOB_COUNT (sizeof(ublobs) / sizeof(ublobs[0]))
@@ -300,21 +348,24 @@ static const struct kfile kfiles[] = {
     { "info", 4, kfile_info, sizeof(kfile_info) - 1 },
 };
 
-/* files published from the Blood-owned VFS shell so user open() sees them */
-#define HFILE_MAX 16
+/* files published from the Blood-owned VFS shell (and the embedded initrd) so
+ * user open() sees them; hosted entries can also be created/written/unlinked */
+#define HFILE_MAX 12
+#define HFILE_DATA 8192
 struct hfile {
     char name[24];
     u64 name_len;
-    u8 data[64];
+    u8 used;
+    u8 data[HFILE_DATA];
     u64 data_len;
 };
 static struct hfile hfiles[HFILE_MAX];
 static u64 hfile_count = 0;
 
 u64 bloodos_vfs_publish(const u8 *name, u64 name_len, const u8 *data, u64 data_len) {
-    if (name_len == 0 || name_len > 24 || data_len > 64) return 0;
+    if (name_len == 0 || name_len > 24 || data_len > HFILE_DATA) return 0;
     for (u64 i = 0; i < hfile_count; i++) {
-        if (hfiles[i].name_len != name_len) continue;
+        if (!hfiles[i].used || hfiles[i].name_len != name_len) continue;
         int match = 1;
         for (u64 j = 0; j < name_len; j++)
             if ((u8)hfiles[i].name[j] != name[j]) { match = 0; break; }
@@ -325,11 +376,18 @@ u64 bloodos_vfs_publish(const u8 *name, u64 name_len, const u8 *data, u64 data_l
     }
     if (hfile_count >= HFILE_MAX) return 0;
     struct hfile *h = &hfiles[hfile_count++];
+    h->used = 1;
     h->name_len = name_len;
     for (u64 j = 0; j < name_len; j++) h->name[j] = (char)name[j];
     h->data_len = data_len;
     for (u64 j = 0; j < data_len; j++) h->data[j] = data[j];
     return 1;
+}
+
+static void initrd_publish(void) {
+    hfile_count = 0;
+    for (u64 i = 0; i < HFILE_MAX; i++) hfiles[i].used = 0;
+    bloodos_vfs_publish((const u8 *)"init.elf", 8, initrd_init_elf, initrd_init_elf_len);
 }
 
 static int user_ptr_ok(u64 p, u64 len) {
@@ -484,7 +542,7 @@ static void sched_pick(void) {
     if (threads[prev].state == 1) threads[prev].state = 0;
     threads[cand].state = 1;
     current_thread = cand;
-    bloodos_current_kstack_top = threads[cand].kstack_top;
+    cpu0.kstack_top = threads[cand].kstack_top;
     if (threads[cand].kind == 1) {
         tss.rsp0 = threads[cand].kstack_top;
         load_cr3(threads[cand].cr3);
@@ -525,17 +583,185 @@ void bloodos_syscall_handler(struct syscall_frame *f) {
     f->rax = syscall_dispatch(f); /* the stub pops this rax back into the user context */
 }
 
+static u64 user_read_cstr(u64 va, char *out, u64 cap) {
+    if (!user_ptr_ok(va, 1)) return 0;
+    u64 n = 0;
+    while (n + 1 < cap) {
+        if (!user_ptr_ok(va + n, 1)) break;
+        u8 ch = *(volatile u8 *)(va + n);
+        if (ch == 0) break;
+        out[n++] = (char)ch;
+    }
+    out[n] = 0;
+    return n;
+}
+
+static int elf_load_image(const u8 *img, u64 img_len, u64 region, u64 *entry_out) {
+    if (img_len < sizeof(struct elf64_ehdr)) return 0;
+    const struct elf64_ehdr *eh = (const struct elf64_ehdr *)img;
+    if (eh->ident[0] != 0x7f || eh->ident[1] != 'E' || eh->ident[2] != 'L' || eh->ident[3] != 'F') return 0;
+    if (eh->ident[4] != 2 || eh->machine != 62 || eh->type != 2) return 0;
+    if (eh->entry < USER_VA_BASE || eh->entry >= USER_VA_BASE + USER_REGION_SIZE) return 0;
+    if (eh->phnum == 0 || eh->phnum > 16) return 0;
+    for (u16 i = 0; i < eh->phnum; i++) {
+        u64 poff = eh->phoff + (u64)i * eh->phentsize;
+        if (poff + sizeof(struct elf64_phdr) > img_len) return 0;
+        const struct elf64_phdr *ph = (const struct elf64_phdr *)(img + poff);
+        if (ph->type != 1) continue;
+        if (ph->vaddr < USER_VA_BASE) return 0;
+        if (ph->vaddr - USER_VA_BASE + ph->memsz > USER_REGION_SIZE) return 0;
+        if (ph->offset + ph->filesz > img_len) return 0;
+    }
+    mem_zero((void *)region, USER_REGION_SIZE);
+    for (u16 i = 0; i < eh->phnum; i++) {
+        const struct elf64_phdr *ph = (const struct elf64_phdr *)(img + eh->phoff + (u64)i * eh->phentsize);
+        if (ph->type != 1) continue;
+        mem_copy((void *)(region + (ph->vaddr - USER_VA_BASE)), img + ph->offset, ph->filesz);
+    }
+    *entry_out = eh->entry;
+    return 1;
+}
+
+static u64 do_exec(struct syscall_frame *f, struct thread *t) {
+    u64 plen = f->rsi;
+    if (plen == 0 || plen > 23) return (u64)-1;
+    if (!user_ptr_ok(f->rdi, plen)) return (u64)-1;
+    char name[24];
+    for (u64 j = 0; j < plen; j++) name[j] = (char)((const u8 *)f->rdi)[j];
+    name[plen] = 0;
+
+    char args[4][32];
+    char envs[4][32];
+    u64 argc = 0, envc = 0;
+    if (f->rdx != 0 && user_ptr_ok(f->rdx, 8)) {
+        for (u64 i = 0; i < 4; i++) {
+            if (!user_ptr_ok(f->rdx + i * 8, 8)) break;
+            u64 sp = *(volatile u64 *)(f->rdx + i * 8);
+            if (sp == 0) break;
+            user_read_cstr(sp, args[argc], 32);
+            argc++;
+        }
+    }
+    if (f->rcx != 0 && user_ptr_ok(f->rcx, 8)) {
+        for (u64 i = 0; i < 4; i++) {
+            if (!user_ptr_ok(f->rcx + i * 8, 8)) break;
+            u64 sp = *(volatile u64 *)(f->rcx + i * 8);
+            if (sp == 0) break;
+            user_read_cstr(sp, envs[envc], 32);
+            envc++;
+        }
+    }
+
+    u64 region = (u64)&user_pool[current_thread * USER_REGION_SIZE];
+    u64 entry = 0;
+    const char *prog_name = 0;
+    u64 prog_caps = t->caps;
+
+    u64 hfound = (u64)-1;
+    for (u64 h = 0; h < hfile_count; h++) {
+        if (!hfiles[h].used || hfiles[h].name_len != plen) continue;
+        int match = 1;
+        for (u64 j = 0; j < plen; j++)
+            if ((u8)hfiles[h].name[j] != (u8)name[j]) { match = 0; break; }
+        if (match) { hfound = h; break; }
+    }
+    if (hfound != (u64)-1) {
+        if (!elf_load_image(hfiles[hfound].data, hfiles[hfound].data_len, region, &entry)) return (u64)-1;
+        prog_name = hfiles[hfound].name;
+        prog_caps = CAP_CONSOLE | CAP_TICKS | CAP_VFS;
+    } else {
+        u64 prog = UBLOB_COUNT;
+        for (u64 k = 0; k < UBLOB_COUNT; k++) {
+            const char *nm = ublobs[k].name;
+            u64 nl = 0;
+            while (nm[nl] != 0) nl++;
+            if (nl != plen) continue;
+            int match = 1;
+            for (u64 j = 0; j < plen; j++)
+                if (nm[j] != name[j]) { match = 0; break; }
+            if (match) { prog = k; break; }
+        }
+        if (prog == UBLOB_COUNT) return (u64)-1;
+        mem_zero((void *)region, USER_REGION_SIZE);
+        mem_copy((void *)region, ublobs[prog].start, (u64)(ublobs[prog].end - ublobs[prog].start));
+        entry = USER_VA_BASE;
+        prog_name = ublobs[prog].name;
+        prog_caps = ublobs[prog].caps;
+    }
+
+    u64 cur = USER_VA_BASE + USER_REGION_SIZE - 0x8000;
+    u64 arg_vas[4];
+    u64 env_vas[4];
+    for (u64 i = 0; i < argc; i++) {
+        u64 len = 0;
+        while (args[i][len] != 0) len++;
+        arg_vas[i] = cur;
+        for (u64 j = 0; j <= len; j++)
+            *(volatile u8 *)(region + (cur - USER_VA_BASE) + j) = (u8)args[i][j];
+        cur += len + 1;
+    }
+    for (u64 i = 0; i < envc; i++) {
+        u64 len = 0;
+        while (envs[i][len] != 0) len++;
+        env_vas[i] = cur;
+        for (u64 j = 0; j <= len; j++)
+            *(volatile u8 *)(region + (cur - USER_VA_BASE) + j) = (u8)envs[i][j];
+        cur += len + 1;
+    }
+    cur = (cur + 7) & ~7ULL;
+    u64 argv_va = cur;
+    for (u64 i = 0; i < argc; i++) {
+        *(volatile u64 *)(region + (cur - USER_VA_BASE)) = arg_vas[i];
+        cur += 8;
+    }
+    *(volatile u64 *)(region + (cur - USER_VA_BASE)) = 0;
+    cur += 8;
+    u64 envp_va = cur;
+    for (u64 i = 0; i < envc; i++) {
+        *(volatile u64 *)(region + (cur - USER_VA_BASE)) = env_vas[i];
+        cur += 8;
+    }
+    *(volatile u64 *)(region + (cur - USER_VA_BASE)) = 0;
+
+    t->name = prog_name;
+    t->caps = prog_caps;
+    f->rax = 0; f->rbx = 0; f->rcx = 0; f->rdx = 0; f->rsi = 0; f->rdi = 0;
+    f->rbp = 0; f->r8 = 0; f->r9 = 0; f->r10 = 0; f->r11 = 0;
+    f->r12 = 0; f->r13 = 0; f->r14 = 0; f->r15 = 0;
+    f->rip = entry;
+    f->rsp = USER_VA_BASE + USER_REGION_SIZE - 16;
+    f->rflags = 0x202;
+    f->cs = 0x23;
+    f->ss = 0x1B;
+    f->rdi = argc;
+    f->rsi = argv_va;
+    f->rdx = envp_va;
+    return 0;
+}
+
 static u64 syscall_dispatch(struct syscall_frame *f) {
     if ((f->cs & 3) != 3) return (u64)-1; /* syscalls are only accepted from ring 3 */
     struct thread *t = &threads[current_thread];
     switch (f->rax) {
     case 1: { /* write(fd, buf, len) */
         u64 fd = f->rdi;
-        if (fd != 1 && fd != 2) return (u64)-1;
-        if ((t->caps & CAP_CONSOLE) == 0) return (u64)-1;
-        if (f->rdx > 4096) return (u64)-1;
+        if (fd == 1 || fd == 2) {
+            if ((t->caps & CAP_CONSOLE) == 0) return (u64)-1;
+            if (f->rdx > 4096) return (u64)-1;
+            if (!user_ptr_ok(f->rsi, f->rdx)) return (u64)-1;
+            return bloodos_serial_write((const u8 *)f->rsi, f->rdx);
+        }
+        if (fd < 3 || fd >= FD_MAX) return (u64)-1;
+        struct fdentry *e = &t->fds[fd];
+        if (e->kind != 3 || e->hidx == (u64)-1) return (u64)-1;
+        if (f->rdx > HFILE_DATA) return (u64)-1;
         if (!user_ptr_ok(f->rsi, f->rdx)) return (u64)-1;
-        return bloodos_serial_write((const u8 *)f->rsi, f->rdx);
+        struct hfile *h = &hfiles[e->hidx];
+        for (u64 j = 0; j < f->rdx; j++) h->data[j] = ((const u8 *)f->rsi)[j];
+        h->data_len = f->rdx;
+        e->data = (const char *)h->data;
+        e->len = f->rdx;
+        return f->rdx;
     }
     case 2: { /* exit(code) */
         t->exit_code = f->rdi & 0xFF;
@@ -571,36 +797,56 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         e->off += n;
         return n;
     }
-    case 5: { /* open(path, path_len, flags) */
+    case 5: { /* open(path, path_len, flags); flags & 1 = O_CREAT */
         if ((t->caps & CAP_VFS) == 0) return (u64)-1;
         u64 plen = f->rsi;
-        if (plen == 0 || plen > 16) return (u64)-1;
+        if (plen == 0 || plen > 23) return (u64)-1;
         if (!user_ptr_ok(f->rdi, plen)) return (u64)-1;
         const char *p = (const char *)f->rdi;
-        const char *data = 0;
-        u64 dlen = 0;
-        const char *dname = 0;
-        for (u64 h = 0; h < hfile_count && data == 0; h++) {
-            if (hfiles[h].name_len != plen) continue;
+        u64 flags = f->rdx;
+        u64 hidx = (u64)-1;
+        for (u64 h = 0; h < hfile_count; h++) {
+            if (!hfiles[h].used || hfiles[h].name_len != plen) continue;
             int match = 1;
             for (u64 j = 0; j < plen; j++)
                 if ((u8)hfiles[h].name[j] != (u8)p[j]) { match = 0; break; }
-            if (!match) continue;
-            data = (const char *)hfiles[h].data;
-            dlen = hfiles[h].data_len;
-            dname = hfiles[h].name;
+            if (match) { hidx = h; break; }
         }
-        for (u64 k = 0; k < sizeof(kfiles) / sizeof(kfiles[0]) && data == 0; k++) {
-            if (kfiles[k].name_len != plen) continue;
-            int match = 1;
-            for (u64 j = 0; j < plen; j++)
-                if (kfiles[k].name[j] != p[j]) { match = 0; break; }
-            if (!match) continue;
-            data = kfiles[k].data;
-            dlen = kfiles[k].len;
-            dname = kfiles[k].name;
+        const char *data = 0;
+        u64 dlen = 0;
+        const char *dname = 0;
+        if (hidx != (u64)-1) {
+            data = (const char *)hfiles[hidx].data;
+            dlen = hfiles[hidx].data_len;
+            dname = hfiles[hidx].name;
+        } else {
+            for (u64 k = 0; k < sizeof(kfiles) / sizeof(kfiles[0]); k++) {
+                if (kfiles[k].name_len != plen) continue;
+                int match = 1;
+                for (u64 j = 0; j < plen; j++)
+                    if (kfiles[k].name[j] != p[j]) { match = 0; break; }
+                if (match) {
+                    data = kfiles[k].data;
+                    dlen = kfiles[k].len;
+                    dname = kfiles[k].name;
+                    break;
+                }
+            }
+            if (data == 0) {
+                if ((flags & 1) == 0) return (u64)-1;
+                if (hfile_count >= HFILE_MAX) return (u64)-1;
+                struct hfile *h = &hfiles[hfile_count];
+                h->used = 1;
+                h->name_len = plen;
+                for (u64 j = 0; j < plen; j++) h->name[j] = p[j];
+                h->data_len = 0;
+                hidx = hfile_count;
+                hfile_count++;
+                data = (const char *)h->data;
+                dlen = 0;
+                dname = h->name;
+            }
         }
-        if (data == 0) return (u64)-1;
         for (u64 fd = 3; fd < FD_MAX; fd++) {
             if (t->fds[fd].kind == 0) {
                 t->fds[fd].kind = 3;
@@ -608,6 +854,7 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
                 t->fds[fd].len = dlen;
                 t->fds[fd].off = 0;
                 t->fds[fd].name = dname;
+                t->fds[fd].hidx = hidx;
                 return fd;
             }
         }
@@ -648,6 +895,7 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         ch->kind = 1;
         ch->cr3 = (u64)pml4;
         ch->caps = t->caps;
+        ch->parent = t->id;
         ch->kstack_top = (u64)&proc_kstack[idx][THREAD_STACK];
         for (u64 fd = 0; fd < FD_MAX; fd++) ch->fds[fd] = t->fds[fd];
         u64 *sp = (u64 *)ch->kstack_top;
@@ -666,42 +914,67 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         ch->rsp = (u64)sp;
         return ch->id;
     }
-    case 8: { /* exec(name, len): replace the process image with a built-in program */
+    case 8: { /* exec(name, len, argv, envp): ELF from hosted VFS or a built-in blob */
         if (t->kind != 1) return (u64)-1;
-        u64 plen = f->rsi;
-        if (plen == 0 || plen > 16) return (u64)-1;
-        if (!user_ptr_ok(f->rdi, plen)) return (u64)-1;
-        const char *p = (const char *)f->rdi;
-        u64 prog = UBLOB_COUNT;
-        for (u64 k = 0; k < UBLOB_COUNT; k++) {
-            const char *nm = ublobs[k].name;
-            u64 nl = 0;
-            while (nm[nl] != 0) nl++;
-            if (nl != plen) continue;
-            int match = 1;
-            for (u64 j = 0; j < plen; j++)
-                if (nm[j] != p[j]) { match = 0; break; }
-            if (match) { prog = k; break; }
-        }
-        if (prog == UBLOB_COUNT) return (u64)-1;
-        u64 region = (u64)&user_pool[current_thread * USER_REGION_SIZE];
-        mem_zero((void *)region, USER_REGION_SIZE);
-        mem_copy((void *)region, ublobs[prog].start, (u64)(ublobs[prog].end - ublobs[prog].start));
-        t->name = ublobs[prog].name;
-        t->caps = ublobs[prog].caps;
-        f->rip = USER_VA_BASE;
-        f->rsp = USER_VA_BASE + USER_REGION_SIZE - 16;
-        f->rflags = 0x202;
-        f->cs = 0x23;
-        f->ss = 0x1B;
-        f->rax = 0; f->rbx = 0; f->rcx = 0; f->rdx = 0; f->rsi = 0; f->rdi = 0;
-        f->rbp = 0; f->r8 = 0; f->r9 = 0; f->r10 = 0; f->r11 = 0;
-        f->r12 = 0; f->r13 = 0; f->r14 = 0; f->r15 = 0;
-        return 0;
+        return do_exec(f, t);
     }
     case 9: { /* yield() */
         sched_pick();
         return 0;
+    }
+    case 10: { /* wait(pid, status_ptr): reap a child */
+        if (t->kind != 1) return (u64)-1;
+        u64 want = f->rdi;
+        u64 status_va = f->rsi;
+        if (status_va != 0 && !user_ptr_ok(status_va, 8)) return (u64)-1;
+        for (u64 spins = 0; spins < 4000000; spins++) {
+            for (u64 i = 1; i < nthreads; i++) {
+                if (threads[i].kind != 1) continue;
+                if (threads[i].state != 2) continue;
+                if (threads[i].reaped) continue;
+                if (threads[i].parent != t->id) continue;
+                if (want != 0 && threads[i].id != want) continue;
+                if (status_va != 0) *(volatile u64 *)status_va = threads[i].exit_code;
+                threads[i].reaped = 1;
+                return threads[i].id;
+            }
+            sched_pick();
+        }
+        return (u64)-1;
+    }
+    case 11: { /* readdir(index, buf, cap): next hosted VFS name */
+        if ((t->caps & CAP_VFS) == 0) return (u64)-1;
+        u64 want = f->rdi;
+        u64 cap = f->rdx;
+        if (cap == 0 || cap > 64) return (u64)-1;
+        if (!user_ptr_ok(f->rsi, cap)) return (u64)-1;
+        u64 count = 0;
+        for (u64 h = 0; h < hfile_count; h++) {
+            if (!hfiles[h].used) continue;
+            if (count == want) {
+                u64 n = hfiles[h].name_len;
+                if (n > cap) n = cap;
+                for (u64 j = 0; j < n; j++) ((u8 *)f->rsi)[j] = (u8)hfiles[h].name[j];
+                return n;
+            }
+            count++;
+        }
+        return 0;
+    }
+    case 12: { /* unlink(path, len) */
+        if ((t->caps & CAP_VFS) == 0) return (u64)-1;
+        u64 plen = f->rsi;
+        if (plen == 0 || plen > 23) return (u64)-1;
+        if (!user_ptr_ok(f->rdi, plen)) return (u64)-1;
+        const char *p = (const char *)f->rdi;
+        for (u64 h = 0; h < hfile_count; h++) {
+            if (!hfiles[h].used || hfiles[h].name_len != plen) continue;
+            int match = 1;
+            for (u64 j = 0; j < plen; j++)
+                if ((u8)hfiles[h].name[j] != (u8)p[j]) { match = 0; break; }
+            if (match) { hfiles[h].used = 0; return 0; }
+        }
+        return (u64)-1;
     }
     default:
         return (u64)-1;
@@ -901,6 +1174,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     threads_init();
     user_init();
     syscall_msr_init();
+    initrd_publish();
 }
 
 /* --- minimal libc surface for the Blood runtime --------------------------- */

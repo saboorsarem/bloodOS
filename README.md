@@ -105,9 +105,11 @@ faults on it), syscalls go through `int 0x80` (`write`, `exit`, `ticks`,
 user process is killed (`USERFAULT`) without bringing the kernel down. `fork` clones the process address space, `exec` replaces the image with a built-in
 program blob (`run 7`/`run 8`), user `open()` reads VFS files published by the
 shell, page-table pages are reclaimed on exit (`churn 30`), and both `int 0x80`
-and `syscall`/`sysret` (`run 9`) work. There is no ELF loader, no `wait` syscall,
-no file-write/readdir syscalls, and no persistent storage — see the BLOCKED list in
-[docs/BOOT.md](docs/BOOT.md). See [docs/BOOT.md](docs/BOOT.md) for the boot sequence and the hardware boundary.
+and `syscall`/`sysret` (`run 9`) work. `exec` loads a real static ELF64 (`user/init.S` → `init.elf`) with argv/env, `wait`
+reaps children, and `open`/`read`/`write`/`readdir`/`unlink` work on the hosted VFS
+table; `swapgs` per-CPU GS state backs the `syscall`/`sysret` path. Dynamic ELF,
+copy-on-write fork, SMP and persistent storage are still not there — see the BLOCKED
+list in [docs/BOOT.md](docs/BOOT.md). See [docs/BOOT.md](docs/BOOT.md) for the boot sequence and the hardware boundary.
 
 ## Commands
 

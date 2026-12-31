@@ -62,6 +62,16 @@ Phase 0; nothing here is released or tagged until approved.
   - **`syscall`/`sysret`:** EFER.SCE/STAR/LSTAR/SFMASK setup, reordered GDT
     (CS=0x23, SS=0x1B), entry stub switching to the process kernel stack; `run 9`
     prints `hello via syscall/sysret`. `int 0x80` still works.
+  - **ELF64 loader for exec:** `user/init.S` is built at build time into a static
+    ELF at `0x40000000` and embedded as the hosted VFS file `init.elf`; `exec` maps
+    PT_LOAD segments into the process region and passes `argc/argv/envp` at entry.
+    `run 12` execs it with arguments and env.
+  - **waitpid + fork semantics:** syscall 10 `wait(pid, &status)` yields until a child
+    exits and returns its status; `fork` records the parent.
+  - **FD surface:** `open` with O_CREAT, `write` to files, `readdir`, `unlink` on a
+    hosted VFS table increased to 12 files × 8 KiB; `run 11` exercises them.
+  - **Per-CPU GS state:** `cpu_local` via `IA32_GS_BASE` and `swapgs` on every
+    user↔kernel transition; the `sysretq` path no longer shifts the user RSP.
   - `docs/BOOT.md` documents the boot path, the boundary and the blocked list.
 
 - **Userspace core modules** with VM tests:

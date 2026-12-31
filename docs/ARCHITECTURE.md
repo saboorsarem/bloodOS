@@ -232,8 +232,15 @@ built-in file table, and page-table pages are reclaimed on exit (`pt_owner`, `ch
 A ring-3 exception kills the process slot (`USERFAULT`, status 139) and switches away;
 kernel faults still panic.
 
-Honest BLOCKED list: ELF loader / arbitrary binaries (exec loads built-in blobs, no
-argv/env, full-copy fork, no `wait` syscall), a write/readdir/unlink user FD surface,
-per-CPU GS state for a multicore-safe `syscall` path, byte-level quotas, kernel-fault
-recovery, persistent storage, SMP, in-kernel Blood heap. See
+`exec` parses a static ELF64 image (`user/init.S` is built at build time and
+embedded as `init.elf` in the hosted VFS) or a built-in blob, copies argv/env to the
+top of the user region and enters with `rdi=argc, rsi=argv, rdx=envp`. `fork` records
+the parent and `wait(pid, &status)` yields until the child exits. The user FD surface
+is `open` (O_CREAT), `read`, `write`, `close`, `readdir`, `unlink` over a hosted
+VFS table (12 × 8 KiB). All user↔kernel transitions run `swapgs` against a per-CPU
+`cpu_local` struct reached through `IA32_GS_BASE` (the shape SMP needs).
+
+Honest BLOCKED list: dynamic ELF (PT_INTERP/relocations/ASLR), copy-on-write fork,
+bidirectional VFS/FD sync, SMP/AP bring-up and locking, byte-level quotas,
+kernel-fault recovery, persistent storage, in-kernel Blood heap. See
 [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining Blood capability gaps.

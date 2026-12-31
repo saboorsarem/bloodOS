@@ -198,6 +198,10 @@ EXC_ERR   30
 EXC_NOERR 31
 
 isr_exc_common:
+    testb $3, 24(%rsp)          /* CS of the interrupted context */
+    jz 1f
+    swapgs
+1:
     push %rax
     push %rbx
     push %rcx
@@ -241,6 +245,10 @@ bloodos_exc_table:
  * registers, calls the C tick handler, restores and returns from interrupt. */
 .global isr_timer
 isr_timer:
+    testb $3, 8(%rsp)           /* interrupted ring 3? */
+    jz 1f
+    swapgs
+1:
     push %rax
     push %rcx
     push %rdx
@@ -260,6 +268,10 @@ isr_timer:
     pop %rdx
     pop %rcx
     pop %rax
+    testb $3, 8(%rsp)
+    jz 1f
+    swapgs
+1:
     iretq
 
 /* u64 bloodos_context_switch(u64 *save_rsp, u64 new_rsp)
@@ -302,6 +314,10 @@ bloodos_thread_trampoline:
  * with a pointer to the frame, then restore and iretq. */
 .global isr_syscall
 isr_syscall:
+    testb $3, 8(%rsp)           /* CS: user caller needs a GS swap */
+    jz 1f
+    swapgs
+1:
     pushq $0
     pushq $0x80
     push %rax
@@ -337,18 +353,24 @@ isr_syscall:
     pop %rbx
     pop %rax
     add $16, %rsp               /* vector + error code */
+    testb $3, 8(%rsp)           /* returning to ring 3? */
+    jz 1f
+    swapgs
+1:
     iretq
 
 /* Scheduled ring-3 launch: context_switch returns here with the prepared iret
  * frame (rip, cs, rflags, rsp, ss) on the process kernel stack. */
 .global bloodos_user_start
 bloodos_user_start:
+    swapgs
     iretq
 
 /* Fresh fork child: rax must read 0 in ring 3, then iretq to the copied context. */
 .global bloodos_user_start_fork
 bloodos_user_start_fork:
     xor %eax, %eax
+    swapgs
     iretq
 
 /* syscall/sysret fast path. On entry RCX = user RIP, R11 = user RFLAGS and RSP is
@@ -357,10 +379,11 @@ bloodos_user_start_fork:
  * dispatcher, then sysretq back to ring 3. */
 .global bloodos_syscall_entry
 bloodos_syscall_entry:
-    mov %rsp, bloodos_saved_user_rsp(%rip)
-    mov bloodos_current_kstack_top(%rip), %rsp
+    swapgs                      /* per-CPU GS: gs:0 = kernel stack top, gs:8 = scratch */
+    mov %rsp, %gs:8
+    mov %gs:0, %rsp
     pushq $0x1B                         /* ss */
-    pushq bloodos_saved_user_rsp(%rip)  /* user rsp */
+    pushq %gs:8                         /* user rsp */
     pushq %r11                          /* rflags */
     pushq $0x23                         /* cs */
     pushq %rcx                          /* rip */
@@ -403,7 +426,7 @@ bloodos_syscall_entry:
     add $8, %rsp        /* cs */
     pop %r11            /* user rflags */
     pop %rsp            /* user rsp */
-    add $8, %rsp        /* ss slot */
+    swapgs
     sysretq
 
 /* --- demo ring-3 program blobs, copied into per-process user pages -------- */
@@ -607,6 +630,8 @@ bloodos_ublob_exec_start:
     mov $8, %eax                /* exec("hello") */
     lea ex_prog(%rip), %rdi
     mov $5, %esi
+    xor %edx, %edx
+    xor %ecx, %ecx
     int $0x80
     mov $2, %eax                /* exec failed */
     mov $9, %edi
@@ -635,3 +660,214 @@ sq_msg:
     .ascii "hello via syscall/sysret\n"
 .set sq_msg_len, . - sq_msg
 bloodos_ublob_sysq_end:
+
+.global bloodos_ublob_waitfork_start
+.global bloodos_ublob_waitfork_end
+bloodos_ublob_waitfork_start:
+    mov $7, %eax                /* fork() */
+    int $0x80
+    cmp $0, %eax
+    je 1f
+    mov %eax, %r12d             /* child pid */
+    lea wf_childmsg(%rip), %rsi
+    mov $wf_childmsg_len, %edx
+    mov $1, %eax
+    mov $1, %edi
+    int $0x80                   /* parent: "wait: forked child\n" */
+    mov $10, %eax               /* waitpid(pid, &status) */
+    mov %r12d, %edi
+    lea wf_status(%rip), %rsi
+    int $0x80
+    mov wf_status(%rip), %eax
+    cmp $3, %eax
+    jne 2f
+    mov $1, %eax
+    mov $1, %edi
+    lea wf_ok(%rip), %rsi
+    mov $wf_ok_len, %edx
+    int $0x80
+    mov $2, %eax
+    xor %edi, %edi
+    int $0x80
+2:  mov $1, %eax
+    mov $1, %edi
+    lea wf_bad(%rip), %rsi
+    mov $wf_bad_len, %edx
+    int $0x80
+    mov $2, %eax
+    mov $1, %edi
+    int $0x80
+1:  mov $1, %eax                /* child */
+    mov $1, %edi
+    lea wf_childexit(%rip), %rsi
+    mov $wf_childexit_len, %edx
+    int $0x80
+    mov $2, %eax
+    mov $3, %edi
+    int $0x80
+3:  jmp 3b
+wf_childmsg:
+    .ascii "wait: forked child\n"
+.set wf_childmsg_len, . - wf_childmsg
+wf_childexit:
+    .ascii "wait: child exits with 3\n"
+.set wf_childexit_len, . - wf_childexit
+wf_ok:
+    .ascii "wait: reaped child exit status 3\n"
+.set wf_ok_len, . - wf_ok
+wf_bad:
+    .ascii "wait: unexpected child status\n"
+.set wf_bad_len, . - wf_bad
+.align 8
+wf_status:
+    .skip 8
+bloodos_ublob_waitfork_end:
+
+.global bloodos_ublob_fdops_start
+.global bloodos_ublob_fdops_end
+bloodos_ublob_fdops_start:
+    mov $5, %eax                /* open("userfile", 8, O_CREAT=1) */
+    lea fdo_name(%rip), %rdi
+    mov $8, %esi
+    mov $1, %edx
+    int $0x80
+    mov %eax, %r12d             /* fd */
+    mov $1, %eax                /* write(fd, "hello fd\n", 9) */
+    mov %r12d, %edi
+    lea fdo_text(%rip), %rsi
+    mov $9, %edx
+    int $0x80
+    mov $4, %eax                /* read(fd, buf, 16) */
+    mov %r12d, %edi
+    lea fdo_buf(%rip), %rsi
+    mov $16, %edx
+    int $0x80
+    mov %eax, %r13d
+    mov $1, %eax                /* write(1, "read: ", 6) */
+    mov $1, %edi
+    lea fdo_pre(%rip), %rsi
+    mov $6, %edx
+    int $0x80
+    mov $1, %eax                /* write(1, buf, n) */
+    mov $1, %edi
+    lea fdo_buf(%rip), %rsi
+    mov %r13d, %edx
+    int $0x80
+    xor %r14d, %r14d            /* readdir loop over indices 0..7 */
+dir_loop:
+    mov $11, %eax
+    mov %r14d, %edi
+    lea fdo_dirbuf(%rip), %rsi
+    mov $24, %edx
+    int $0x80
+    mov %eax, %r13d
+    cmp $0, %eax
+    je dir_done
+    mov $1, %eax
+    mov $1, %edi
+    lea fdo_dirtag(%rip), %rsi
+    mov $5, %edx
+    int $0x80
+    mov $1, %eax
+    mov $1, %edi
+    lea fdo_dirbuf(%rip), %rsi
+    mov %r13d, %edx
+    int $0x80
+    inc %r14d
+    jmp dir_loop
+dir_done:
+    mov $12, %eax               /* unlink("userfile", 8) */
+    lea fdo_name(%rip), %rdi
+    mov $8, %esi
+    int $0x80
+    mov $5, %eax                /* open again: must fail */
+    lea fdo_name(%rip), %rdi
+    mov $8, %esi
+    xor %edx, %edx
+    int $0x80
+    cmp $-1, %rax
+    jne fd_fail
+    mov $1, %eax
+    mov $1, %edi
+    lea fdo_ok(%rip), %rsi
+    mov $fdo_ok_len, %edx
+    int $0x80
+    mov $2, %eax
+    xor %edi, %edi
+    int $0x80
+fd_fail:
+    mov $1, %eax
+    mov $1, %edi
+    lea fdo_bad(%rip), %rsi
+    mov $fdo_bad_len, %edx
+    int $0x80
+    mov $2, %eax
+    mov $1, %edi
+    int $0x80
+1:  jmp 1b
+fdo_name:
+    .ascii "userfile"
+fdo_text:
+    .ascii "hello fd\n"
+fdo_pre:
+    .ascii "read: "
+fdo_dirtag:
+    .ascii "dir: "
+fdo_ok:
+    .ascii "fd: create, write, read, readdir and unlink ok\n"
+.set fdo_ok_len, . - fdo_ok
+fdo_bad:
+    .ascii "fd: unlink did not remove the file\n"
+.set fdo_bad_len, . - fdo_bad
+.align 8
+fdo_buf:
+    .skip 32
+fdo_dirbuf:
+    .skip 32
+bloodos_ublob_fdops_end:
+
+.global bloodos_ublob_loader_start
+.global bloodos_ublob_loader_end
+bloodos_ublob_loader_start:
+    lea ldr_a0(%rip), %rax
+    lea ldr_argv(%rip), %rbx
+    mov %rax, 0(%rbx)
+    lea ldr_a1(%rip), %rax
+    mov %rax, 8(%rbx)
+    movq $0, 16(%rbx)
+    lea ldr_e0(%rip), %rax
+    lea ldr_envp(%rip), %rbx
+    mov %rax, 0(%rbx)
+    movq $0, 8(%rbx)
+    mov $8, %eax                /* exec("init.elf", argv, envp) */
+    lea ldr_name(%rip), %rdi
+    mov $8, %esi
+    lea ldr_argv(%rip), %rdx
+    lea ldr_envp(%rip), %rcx
+    int $0x80
+    mov $1, %eax                /* exec failed */
+    mov $1, %edi
+    lea ldr_fail(%rip), %rsi
+    mov $ldr_fail_len, %edx
+    int $0x80
+    mov $2, %eax
+    mov $1, %edi
+    int $0x80
+1:  jmp 1b
+ldr_name:
+    .ascii "init.elf"
+ldr_a0:
+    .asciz "init.elf"
+ldr_a1:
+    .asciz "from-exec"
+ldr_e0:
+    .asciz "BLOODOS=1"
+ldr_fail:
+    .ascii "loader: exec(init.elf) failed\n"
+.set ldr_fail_len, . - ldr_fail
+.align 8
+ldr_argv:
+    .skip 24
+ldr_envp:
+    .skip 16
+bloodos_ublob_loader_end:

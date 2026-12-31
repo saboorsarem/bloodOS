@@ -69,6 +69,9 @@ send() {
   send 'run 7'
   send 'run 8'
   send 'run 9'
+  send 'run 10'
+  send 'run 11'
+  send 'run 12'
   sleep 1
   send 'vfs write motd hello vfs'
   send 'run 3'
@@ -110,7 +113,7 @@ set -e
 cat "$LOG"
 
 need() {
-  if ! grep -q -- "$1" "$LOG"; then
+  if ! grep -qF -- "$1" "$LOG"; then
     echo "FAIL: boot log missing expected text: $1" >&2
     exit 1
   fi
@@ -143,6 +146,21 @@ need "fork: parent branch"
 need "fork: child branch"
 need "exec: replacing image"
 need "hello via syscall/sysret"
+
+# waitpid: the parent blocks until the forked child exits and reads its status
+need "wait: child exits with 3"
+need "wait: reaped child exit status 3"
+
+# FD surface: create + write + read + readdir + unlink on a hosted VFS file
+need "read: hello fd"
+need "dir: userfile"
+need "fd: create, write, read, readdir and unlink ok"
+
+# ELF loader: a real ELF64 image (built from user/init.S) is loaded from the
+# hosted VFS with argv and envp
+need "init.elf: argv[1]=from-exec"
+need "init.elf: env=BLOODOS=1"
+need "init.elf: done"
 
 # VFS-backed user FD: after the Blood shell writes "motd", a user open() sees the
 # VFS content instead of the compiled-in file
