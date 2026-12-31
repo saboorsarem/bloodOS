@@ -99,13 +99,14 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 - **Static ELF64 loader** — `exec` loads `ET_EXEC` images from the hosted VFS with `argc`,
   `argv` and `envp`; `user/init.S` is assembled into a real static `init.elf` at build time.
 - **In-memory VFS and user FDs** — the Blood shell's VFS is directory-aware (parents are
-  validated on create/write) and reports byte usage in `vfs list`; it publishes files to a hosted
-  table (12 files × 8 KiB) where user `open`/`read`/`write`/`readdir`/`unlink` operate, and the
-  shell's `vfs read`/`vfs list` see user-created files.
+  validated on create/write), enforces a configurable byte quota (`vfs quota <bytes>`) and reports
+  used/cap bytes in `vfs list`; it publishes files to a hosted table (12 files × 8 KiB) where user
+  `open`/`read`/`write`/`readdir`/`unlink` operate, and the shell's `vfs read`/`vfs list` see
+  user-created files.
 - **SMP bring-up** — ACPI MADT parsing, x2APIC enablement, INIT-SIPI-SIPI AP startup through
   `boot/ap_trampoline.S`, per-CPU state and TLB shootdown IPIs (vector `0x81`); spinlocks guard
-  the page pool, page-table pool and hosted VFS table. APs currently idle; the scheduler remains
-  on the BSP.
+  the page pool, page-table pool and hosted VFS table. APs run their own LAPIC timers and keep
+  independent per-CPU tick counts, but the scheduler run queue remains on the BSP.
 - **CI-verified boot** — the `Kernel` workflow builds the kernel and ISO, boots it in QEMU with
   `-smp 2` and asserts the scripted session (ring-3 demos, fork/exec/ELF, COW, FD surface,
   VFS round-trip, churn, SMP online/IPIs, panic path).
@@ -201,7 +202,7 @@ The kernel shell reads lines from COM1. Run `help` for the full command list.
 | `spawn` / `kill N` | Start a worker kernel thread / kill thread index `N`. |
 | `cpus` | Per-CPU online state, BSP timer ticks, AP idle loops and TLB-shootdown IPI counts. |
 | `ls` | List the in-memory VFS. |
-| `vfs mkdir P` / `vfs write P TEXT` / `vfs read P` / `vfs list` | Create directories, write/read files and list the in-memory VFS. |
+| `vfs mkdir P` / `vfs write P TEXT` / `vfs read P` / `vfs list` / `vfs quota <bytes>` | Create directories, write/read files, list the in-memory VFS and cap its stored bytes. |
 | `run N` | Spawn user program `N` in its own address space (see below). |
 | `churn N` | Spawn and reap `N` processes to exercise page-table reclamation. |
 | `echo X` | Print `X`. |
@@ -377,15 +378,17 @@ explicit FFI symbol list in `kernel/package.blood`; Blood remains the kernel pol
 
 **Kernel limits today**
 
-- **SMP:** APs are online and service TLB shootdown IPIs, but the run queue and scheduler are
-  still BSP-only; APs idle and there are no per-CPU run queues or LAPIC timers yet.
+- **SMP:** APs are online, receive their own LAPIC timer ticks and service TLB shootdown IPIs,
+  but the run queue and scheduler are still BSP-only; no user work runs on APs and per-CPU run
+  queues are not implemented yet.
 - **ELF:** static `ET_EXEC` x86-64 only — no `PT_INTERP`, dynamic linking, relocations or ASLR;
   `argv`/`envp` are capped at 4 entries × 32 bytes.
 - **Storage and VFS:** volatile memory only — no block driver or persistent filesystem. The
-  shell VFS holds 8 entries with directory-aware paths and byte accounting; the hosted user-file
-  table is flat (no directories) and fixed at 12 × 8 KiB.
+  shell VFS holds 8 entries with directory-aware paths, a byte quota and byte accounting; the
+  hosted user-file table is flat (no directories) and fixed at 12 × 8 KiB.
 - **Memory and quotas:** fixed pools (slots, regions, FDs, page-table pages) with basic
-  capability masks; no byte-level accounting; no demand paging or signals.
+  capability masks and a shell VFS byte quota; no per-process byte accounting, demand paging or
+  signals.
 - **Faults:** user faults kill the process; kernel faults panic and halt.
 - **Kernel heap:** the Blood heap is not usable in-kernel; kernel structures use static pools.
 - **Linux ABI:** not implemented. The kernel uses its own syscall numbers 1–12;
