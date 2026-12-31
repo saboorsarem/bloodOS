@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="רישיון: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>פרויקט מערכת הפעלה רב-שלבי שנכתב ב-Blood.</strong><br>
+  **פרויקט מערכת הפעלה רב-שלבי שנכתב ב-Blood.**<br>
   CLI ושכבת ספריות במרחב המשתמש ב-Blood טהור, וכן תמונת ליבה x86-64 שניתנת לאתחול עם תהליכי ring 3, fork COW, טוען ELF64 סטטי, VFS בזיכרון ואתחול SMP.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## שפה
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [**עברית**](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <strong>עברית</strong> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="עקוב אחריי ב-X"></a>
@@ -48,11 +48,11 @@
 
 ## סקירה כללית
 
-bloodOS הוא ניסיון לבנות מערכת הפעלה ב-[Blood](https://github.com/anomalyco/blood) 0.0.28 תוך הצהרה מפורשת מה כלי הפיתוח יכולים לבטא ומה לא. המאגר מאורגן בשלבים, שלכל אחד קריטריון יציאה שניתן לבדיקה:
+bloodOS הוא ניסיון לבנות מערכת הפעלה ב-[Blood](https://github.com/anomalyco/blood) 0.0.29 תוך הצהרה מפורשת מה כלי הפיתוח יכולים לבטא ומה לא. המאגר מאורגן בשלבים, שלכל אחד קריטריון יציאה שניתן לבדיקה:
 
 1. **בסיס מרחב המשתמש (`src/`)** — CLI `bloodos` עובד, מודולי ספרייה ו-48 בדיקות VM. הקוד הוא Blood טהור, ללא תלויות חיצוניות וללא FFI.
 2. **ליבת מרחב המשתמש ואבות-טיפוס (`src/`)** — VFS בזיכרון, טבלת תהליכים, שכבת עובדות מארח, מנוע מעטפת/צינורות, ואבות-טיפוס ניתנים לבדיקה של מבני נתונים בצורת ליבה (מקצה first-fit, חוצץ טבעתי, מתזמן round-robin, טבלת שיגור קריאות מערכת).
-3. **אתחול ליבה ניתנת לאתחול (`boot/`, `kernel/`, `user/`)** — תמונת ליבה x86-64 אמיתית שמאתחלת ב-QEMU דרך ISO multiboot של GRUB. מדיניות הליבה — מעטפת טורית, שיגור פקודות, VFS בזיכרון והחלטות חוטים — היא Blood. גבול החומרה (stub אתחול, טבלאות מתארים, stubs חריגות/טיימר, החלפת הקשר ו-shim זמן ריצה) נשמר בכוונה למינימום אסמבלי/C כי ל-Blood 0.0.28 אין יעד freestanding, אסמבלי מוטבע או גישה תנודתית לזיכרון גולמי.
+3. **אתחול ליבה ניתנת לאתחול (`boot/`, `kernel/`, `user/`)** — תמונת ליבה x86-64 אמיתית שמאתחלת ב-QEMU דרך ISO multiboot של GRUB. מדיניות הליבה — מעטפת טורית, שיגור פקודות, VFS בזיכרון והחלטות חוטים — היא Blood. גבול החומרה (stub אתחול, טבלאות מתארים, stubs חריגות/טיימר, החלפת הקשר ו-shim זמן ריצה) נשמר בכוונה למינימום אסמבלי/C כי ל-Blood 0.0.29 אין יעד freestanding, אסמבלי מוטבע או גישה תנודתית לזיכרון גולמי.
 
 הפרויקט מפריד בין שני דברים: **ה-CLI `bloodos` במרחב המשתמש** הוא תהליך מארח רגיל ומדווח `kernel none`; **תמונת הליבה** היא ארטיפקט נפרד שנבנה מ-`kernel/` ו-`boot/`.
 
@@ -83,7 +83,7 @@ bloodOS הוא ניסיון לבנות מערכת הפעלה ב-[Blood](https://
 | | |
 |---|---|
 | גרסה | `0.1.0` (ניסיונית; עדיין אין גרסה מתויגת) |
-| CLI מרחב משתמש | Blood טהור 0.0.28, אפס תלויות, 48 בדיקות VM |
+| CLI מרחב משתמש | Blood טהור 0.0.29, אפס תלויות, 48 בדיקות VM |
 | תמונת ליבה | `kernel.elf` x86-64 ניתן לאתחול / ISO של GRUB; ליבת Blood + גבול אתחול מינימלי |
 | CI ליבה | Check, lint, בנייה, ISO, אתחול QEMU מתוסרט (`-smp 2`) |
 | רישיון | MIT (קוד מקורי בלבד — ראו [רישיון](#רישיון)) |
@@ -92,15 +92,15 @@ bloodOS הוא ניסיון לבנות מערכת הפעלה ב-[Blood](https://
 
 ### דרישות מקדימות
 
-- **Blood 0.0.28** (מוצמד ב-`package.blood` וב-`kernel/package.blood`)
+- **Blood 0.0.29** (מוצמד ב-`package.blood` וב-`kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) לקישור נייטיבי ולהרכבת הליבה
 - **לתמונת הליבה:** QEMU (`qemu-system-x86_64`) ול-ISO, `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-התקנת Blood 0.0.28:
+התקנת Blood 0.0.29:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 ## מגבלות
 
-**פערי כלי פיתוח (Blood 0.0.28)**
+**פערי כלי פיתוח (Blood 0.0.29)**
 
 - אין יעד freestanding/bare-metal; Blood מכוון לפלטפורמות מארח ומקשר זמן ריצה.
 - אין אסמבלי מוטבע או אינטרינסיקים מיוחדים לטבלאות מתארים, מלכודות, טבלאות עמודים או כניסת `syscall`.
@@ -345,7 +345,7 @@ Issues ו-pull requests יתקבלו בברכה. לפני פתיחת PR:
 
 1. הריצו את שערי מרחב המשתמש (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. לשינויי ליבה, הריצו check/lint ליבה ואת בדיקת האתחול ב-QEMU, או אשרו שזרימת העבודה `Kernel` עוברת.
-3. שמרו על טענות צמודות לקוד ולבדיקות; אם Blood 0.0.28 לא יכול לבטא משהו, תעדו זאת ב-[GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) במקום לעקוף בקוד מועתק או שאול.
+3. שמרו על טענות צמודות לקוד ולבדיקות; אם Blood 0.0.29 לא יכול לבטא משהו, תעדו זאת ב-[GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) במקום לעקוף בקוד מועתק או שאול.
 4. אל תוסיפו קוד שהועתק מליבת Linux או מפרויקטים אחרים; Linux נחקר רק כהפניה לקריאה בלבד לצורת הממשקים.
 
 ## רישיון

@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="جواز: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>یک پروژه سیستم عامل مرحله‌ای که در Blood نوشته شده است.</strong><br>
+  **یک پروژه سیستم عامل مرحله‌ای که در Blood نوشته شده است.**<br>
   CLI و لایه کتابخانه در فضای کاربر با Blood خالص، به‌همراه تصویر هسته x86-64 قابل بوت با پروسه‌های ring 3، فورک COW، لودر ELF64 ثابت، VFS در حافظه و راه‌اندازی SMP.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## زبان
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [**دری**](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <strong>دری</strong>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="مرا در X دنبال کنید"></a>
@@ -48,11 +48,11 @@
 
 ## نمای کلی
 
-bloodOS تلاشی برای ساخت یک سیستم عامل در [Blood](https://github.com/anomalyco/blood) 0.0.28 است و در همان حال صریحاً بیان می‌کند که زنجیره ابزار چه چیزی را می‌تواند و چه چیزی را نمی‌تواند بیان کند. مخزن در فازها سازماندهی شده و هر فاز معیار خروج قابل بررسی دارد:
+bloodOS تلاشی برای ساخت یک سیستم عامل در [Blood](https://github.com/anomalyco/blood) 0.0.29 است و در همان حال صریحاً بیان می‌کند که زنجیره ابزار چه چیزی را می‌تواند و چه چیزی را نمی‌تواند بیان کند. مخزن در فازها سازماندهی شده و هر فاز معیار خروج قابل بررسی دارد:
 
 1. **پایه فضای کاربر (`src/`)** — یک CLI فعال `bloodos`، ماژول‌های کتابخانه و ۴۸ تست VM. این کد Blood خالص است، وابستگی خارجی ندارد و از FFI استفاده نمی‌کند.
 2. **هسته فضای کاربر و نمونه‌های اولیه (`src/`)** — VFS در حافظه، جدول پروسه‌ها، لایه حقایق میزبان، موتور شل/لوله‌ها، و نمونه‌های اولیه قابل تست ساختارهای داده به شکل هسته (تخصیص‌دهنده first-fit، بافر حلقه‌ای، زمان‌بند round-robin، جدول ارسال فراخوانی‌های سیستم).
-3. **راه‌اندازی هسته قابل بوت (`boot/`، `kernel/`، `user/`)** — تصویر واقعی هسته x86-64 که از طریق ISO multiboot گروپ در QEMU بوت می‌شود. سیاست هسته — شل سریالی، ارسال فرمان، VFS در حافظه و تصمیمات رشته‌ها — Blood است. مرز سخت‌افزار (stub بوت، جداول توصیف‌گر، stubهای استثنا/تایمر، تغییر زمینه و shim زمان اجرا) عمداً حداقل اسمبلی/C است زیرا Blood 0.0.28 هدف freestanding، اسمبلی درون‌خطی یا دسترسی فرار به حافظه خام ندارد.
+3. **راه‌اندازی هسته قابل بوت (`boot/`، `kernel/`، `user/`)** — تصویر واقعی هسته x86-64 که از طریق ISO multiboot گروپ در QEMU بوت می‌شود. سیاست هسته — شل سریالی، ارسال فرمان، VFS در حافظه و تصمیمات رشته‌ها — Blood است. مرز سخت‌افزار (stub بوت، جداول توصیف‌گر، stubهای استثنا/تایمر، تغییر زمینه و shim زمان اجرا) عمداً حداقل اسمبلی/C است زیرا Blood 0.0.29 هدف freestanding، اسمبلی درون‌خطی یا دسترسی فرار به حافظه خام ندارد.
 
 پروژه دو چیز را جدا نگه می‌دارد: **CLI فضای کاربر `bloodos`** یک پروسه عادی میزبان است و `kernel none` گزارش می‌دهد؛ **تصویر هسته** یک محصول جداگانه است که از `kernel/` و `boot/` ساخته می‌شود.
 
@@ -83,7 +83,7 @@ bloodOS تلاشی برای ساخت یک سیستم عامل در [Blood](https
 | | |
 |---|---|
 | نسخه | `0.1.0` (آزمایشی؛ هنوز انتشار برچسب‌خورده‌ای نیست) |
-| CLI فضای کاربر | Blood خالص 0.0.28، صفر وابستگی، ۴۸ تست VM |
+| CLI فضای کاربر | Blood خالص 0.0.29، صفر وابستگی، ۴۸ تست VM |
 | تصویر هسته | `kernel.elf` x86-64 قابل بوت / ISO گروپ؛ هسته Blood + مرز بوت حداقلی |
 | CI هسته | Check، lint، ساخت، ISO، بوت اسکریپتی QEMU (`-smp 2`) |
 | جواز | MIT (تنها کد اصلی — [جواز](#جواز) را ببینید) |
@@ -92,15 +92,15 @@ bloodOS تلاشی برای ساخت یک سیستم عامل در [Blood](https
 
 ### پیش‌نیازها
 
-- **Blood 0.0.28** (در `package.blood` و `kernel/package.blood` ثابت شده)
+- **Blood 0.0.29** (در `package.blood` و `kernel/package.blood` ثابت شده)
 - **Clang/LLD** (Clang 16+) برای پیوند بومی و اسمبل هسته
 - **برای تصویر هسته:** QEMU (`qemu-system-x86_64`) و برای ISO، `grub-mkrescue` (`grub-pc-bin`، `xorriso`، `mtools`)
 
-نصب Blood 0.0.28:
+نصب Blood 0.0.29:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 ## محدودیت‌ها
 
-**شکاف‌های زنجیره ابزار (Blood 0.0.28)**
+**شکاف‌های زنجیره ابزار (Blood 0.0.29)**
 
 - هدف freestanding/بیرون‌ازسیستم وجود ندارد؛ Blood پلتفرم‌های میزبان را هدف می‌گیرد و زمان اجرا پیوند می‌دهد.
 - اسمبلی درون‌خطی یا درون‌ساخت‌های ویژه برای جداول توصیف‌گر، تله‌ها، جداول صفحه یا ورود `syscall` وجود ندارد.
@@ -345,7 +345,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 ۱. دروازه‌های فضای کاربر را اجرا کنید (`blood check`، `blood lint src/`، `blood test --engine vm --all-reaching`، `bash tests/integration.sh ./bloodos`).
 ۲. برای تغییرات هسته، check/lint هسته و تست بوت QEMU را اجرا کنید، یا تأیید کنید که گردش کار `Kernel` می‌گذرد.
-۳. ادعاها را به کد و تست‌ها پیوند دهید؛ اگر Blood 0.0.28 نمی‌تواند چیزی را بیان کند، آن را در [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) ثبت کنید نه اینکه با کد کپی‌شده یا قرضی دور بزنید.
+۳. ادعاها را به کد و تست‌ها پیوند دهید؛ اگر Blood 0.0.29 نمی‌تواند چیزی را بیان کند، آن را در [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) ثبت کنید نه اینکه با کد کپی‌شده یا قرضی دور بزنید.
 ۴. کدی که از هسته لینوکس یا پروژه‌های دیگر کپی شده اضافه نکنید؛ لینوکس تنها به‌عنوان مرجع فقط‌خواندنی برای شکل واسط‌ها مطالعه می‌شود.
 
 ## جواز

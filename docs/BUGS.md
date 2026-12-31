@@ -1,6 +1,6 @@
 # Known limitations and bugs — v0.1.0
 
-Everything here is honest and observed, not hypothetical. "Workaround" means what the CLI does today; "blocked" means it cannot be fixed in Blood 0.0.28.
+Everything here is honest and observed, not hypothetical. "Workaround" means what the CLI does today; "blocked" means it cannot be fixed in Blood 0.0.29.
 
 ## Behaviour
 
@@ -46,7 +46,7 @@ Everything here is honest and observed, not hypothetical. "Workaround" means wha
 
 ## Toolchain limitations hit while building this
 
-These are Blood 0.0.28 constraints, not bugs in bloodOS, recorded so the next phase does not rediscover them:
+These are Blood 0.0.29 constraints, not bugs in bloodOS, recorded so the next phase does not rediscover them:
 
 1. **No freestanding target.** Builds link the host C library and start a runtime; there is no bare-metal image and no custom entry point.
 2. **No inline assembly or raw instruction emission.** No syscall stubs, no interrupt handlers, no page-table programming in pure Blood.
@@ -68,7 +68,7 @@ These are Blood 0.0.28 constraints, not bugs in bloodOS, recorded so the next ph
    `syscallsim` run as normal userspace code over owned memory. They prove logic and
    interface shape only; they do not touch page tables, interrupts or privileged
    instructions.
-2. **`sysinfo` OS detection is env-based.** Blood 0.0.28 exposes no typed platform
+2. **`sysinfo` OS detection is env-based.** Blood 0.0.29 exposes no typed platform
    query, so `os` reads `OS`/`OSTYPE` and reports `unknown` when neither is set
    (common on Linux CI runners).
 3. **Pipelines are in-process string composition.** `shell` / `-c` split on `|`,

@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Giấy phép: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>Một dự án hệ điều hành theo giai đoạn viết bằng Blood.</strong><br>
+  **Một dự án hệ điều hành theo giai đoạn viết bằng Blood.**<br>
   CLI và lớp thư viện không gian người dùng bằng Blood thuần, cùng ảnh nhân x86-64 có thể khởi động với tiến trình ring 3, fork COW, trình nạp ELF64 tĩnh, VFS trong bộ nhớ và khởi tạo SMP.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## Ngôn ngữ
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [**Tiếng Việt**](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <strong>Tiếng Việt</strong> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="Theo dõi tôi trên X"></a>
@@ -48,11 +48,11 @@
 
 ## Tổng quan
 
-bloodOS là nỗ lực xây dựng hệ điều hành bằng [Blood](https://github.com/anomalyco/blood) 0.0.28 đồng thời nói rõ chuỗi công cụ có thể và không thể diễn đạt điều gì. Kho được tổ chức theo giai đoạn, mỗi giai đoạn có tiêu chí hoàn thành kiểm chứng được:
+bloodOS là nỗ lực xây dựng hệ điều hành bằng [Blood](https://github.com/anomalyco/blood) 0.0.29 đồng thời nói rõ chuỗi công cụ có thể và không thể diễn đạt điều gì. Kho được tổ chức theo giai đoạn, mỗi giai đoạn có tiêu chí hoàn thành kiểm chứng được:
 
 1. **Nền tảng không gian người dùng (`src/`)** — CLI `bloodos` hoạt động, các mô-đun thư viện và 48 bài kiểm tra VM. Mã này là Blood thuần, không phụ thuộc ngoài và không dùng FFI.
 2. **Lõi không gian người dùng và nguyên mẫu (`src/`)** — VFS trong bộ nhớ, bảng tiến trình, lớp dữ kiện máy chủ, bộ máy shell/đường ống, cùng nguyên mẫu cấu trúc dữ liệu dạng nhân có thể kiểm thử (bộ cấp phát first-fit, bộ đệm vòng, bộ lập lịch round-robin, bảng điều phối lời gọi hệ thống).
-3. **Khởi tạo nhân có thể khởi động (`boot/`, `kernel/`, `user/`)** — ảnh nhân x86-64 thực sự khởi động trong QEMU qua ISO multiboot của GRUB. Chính sách nhân — shell nối tiếp, điều phối lệnh, VFS trong bộ nhớ và quyết định luồng — là Blood. Ranh giới phần cứng (stub khởi động, bảng mô tả, stub ngoại lệ/bộ định thời, chuyển ngữ cảnh và shim runtime) được cố ý giữ tối thiểu bằng hợp ngữ/C vì Blood 0.0.28 không có đích freestanding, hợp ngữ nội tuyến hay truy cập bộ nhớ thô khả biến.
+3. **Khởi tạo nhân có thể khởi động (`boot/`, `kernel/`, `user/`)** — ảnh nhân x86-64 thực sự khởi động trong QEMU qua ISO multiboot của GRUB. Chính sách nhân — shell nối tiếp, điều phối lệnh, VFS trong bộ nhớ và quyết định luồng — là Blood. Ranh giới phần cứng (stub khởi động, bảng mô tả, stub ngoại lệ/bộ định thời, chuyển ngữ cảnh và shim runtime) được cố ý giữ tối thiểu bằng hợp ngữ/C vì Blood 0.0.29 không có đích freestanding, hợp ngữ nội tuyến hay truy cập bộ nhớ thô khả biến.
 
 Dự án tách hai thứ: **CLI `bloodos` không gian người dùng** là tiến trình máy chủ bình thường và báo `kernel none`; **ảnh nhân** là sản phẩm riêng được xây từ `kernel/` và `boot/`.
 
@@ -83,7 +83,7 @@ Dự án tách hai thứ: **CLI `bloodos` không gian người dùng** là tiế
 | | |
 |---|---|
 | Phiên bản | `0.1.0` (thử nghiệm; chưa có bản phát hành gắn thẻ) |
-| CLI không gian người dùng | Blood thuần 0.0.28, không phụ thuộc, 48 bài kiểm tra VM |
+| CLI không gian người dùng | Blood thuần 0.0.29, không phụ thuộc, 48 bài kiểm tra VM |
 | Ảnh nhân | `kernel.elf` x86-64 có thể khởi động / ISO GRUB; nhân Blood + ranh giới khởi động tối thiểu |
 | CI nhân | Check, lint, build, ISO, khởi động QEMU theo kịch bản (`-smp 2`) |
 | Giấy phép | MIT (chỉ mã gốc — xem [Giấy phép](#giấy-phép)) |
@@ -92,15 +92,15 @@ Dự án tách hai thứ: **CLI `bloodos` không gian người dùng** là tiế
 
 ### Điều kiện tiên quyết
 
-- **Blood 0.0.28** (ghim trong `package.blood` và `kernel/package.blood`)
+- **Blood 0.0.29** (ghim trong `package.blood` và `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) cho liên kết gốc và hợp dịch nhân
 - **Cho ảnh nhân:** QEMU (`qemu-system-x86_64`) và cho ISO là `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Cài Blood 0.0.28:
+Cài Blood 0.0.29:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ Các giai đoạn đầy đủ, tiêu chí hoàn thành và điểm nghẽn nằ
 
 ## Hạn chế
 
-**Khoảng trống chuỗi công cụ (Blood 0.0.28)**
+**Khoảng trống chuỗi công cụ (Blood 0.0.29)**
 
 - Không có đích freestanding/bare-metal; Blood nhắm nền tảng máy chủ và liên kết runtime.
 - Không có hợp ngữ nội tuyến hoặc intrinsic đặc quyền cho bảng mô tả, trap, bảng trang hoặc điểm vào `syscall`.
@@ -345,7 +345,7 @@ Chào đón issue và pull request. Trước khi mở PR:
 
 1. Chạy các cổng không gian người dùng (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Với thay đổi nhân, chạy check/lint nhân và bài kiểm tra khởi động QEMU, hoặc xác nhận quy trình `Kernel` đạt.
-3. Giữ các tuyên bố gắn với mã và kiểm thử; nếu Blood 0.0.28 không thể diễn đạt điều gì, hãy ghi lại trong [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) thay vì lách bằng mã sao chép hoặc vay mượn.
+3. Giữ các tuyên bố gắn với mã và kiểm thử; nếu Blood 0.0.29 không thể diễn đạt điều gì, hãy ghi lại trong [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) thay vì lách bằng mã sao chép hoặc vay mượn.
 4. Không thêm mã sao chép từ nhân Linux hoặc dự án khác; Linux chỉ được nghiên cứu như tài liệu tham khảo chỉ-đọc về hình dạng giao diện.
 
 ## Giấy phép

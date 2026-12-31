@@ -66,7 +66,7 @@ interfaces before the hardware layer exists.
 
 What is needed before any boot code can be written:
 
-| Need | Why | Status in Blood 0.0.28 |
+| Need | Why | Status in Blood 0.0.29 |
 |---|---|---|
 | A freestanding target | the output cannot link libc or start a runtime at boot | BLOCKED — targets are Linux, macOS, Windows, wasm32 only |
 | Inline assembly | boot entry stubs, `lgdt`, `lidt`, register saves | BLOCKED — no `asm` construct |

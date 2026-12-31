@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Лицензия: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>Поэтапный проект операционной системы, написанный на Blood.</strong><br>
+  **Поэтапный проект операционной системы, написанный на Blood.**<br>
   Пользовательский CLI и библиотечный слой на чистом Blood, а также загрузочный образ ядра x86-64 с процессами ring 3, COW-fork, статическим загрузчиком ELF64, VFS в памяти и SMP bring-up.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## Язык
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [**Русский**](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <strong>Русский</strong> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="Подписаться на X"></a>
@@ -48,11 +48,11 @@
 
 ## Обзор
 
-bloodOS — попытка построить операционную систему на [Blood](https://github.com/anomalyco/blood) 0.0.28, честно фиксируя, что инструментарий может и чего не может выразить. Репозиторий разделён на фазы, у каждой есть проверяемый критерий завершения:
+bloodOS — попытка построить операционную систему на [Blood](https://github.com/anomalyco/blood) 0.0.29, честно фиксируя, что инструментарий может и чего не может выразить. Репозиторий разделён на фазы, у каждой есть проверяемый критерий завершения:
 
 1. **Пользовательская база (`src/`)** — рабочий CLI `bloodos`, библиотечные модули и 48 VM-тестов. Этот код — чистый Blood, без внешних зависимостей и без FFI.
 2. **Пользовательское ядро и прототипы (`src/`)** — VFS в памяти, таблица процессов, слой фактов хоста, движок shell/конвейеров, а также тестируемые прототипы структур данных в духе ядра (аллокатор first-fit, кольцевой буфер, round-robin планировщик, таблица диспетчеризации системных вызовов).
-3. **Bring-up загрузочного ядра (`boot/`, `kernel/`, `user/`)** — реальный образ ядра x86-64, загружающийся в QEMU через multiboot ISO GRUB. Политика ядра — последовательный shell, диспетчеризация команд, VFS в памяти и решения по потокам — написана на Blood. Аппаратная граница (загрузочный stub, таблицы дескрипторов, stub'ы исключений/таймера, переключение контекста и runtime shim) намеренно сведена к минимуму ассемблера/C, поскольку в Blood 0.0.28 нет freestanding-цели, inline-ассемблера и volatile-доступа к сырой памяти.
+3. **Bring-up загрузочного ядра (`boot/`, `kernel/`, `user/`)** — реальный образ ядра x86-64, загружающийся в QEMU через multiboot ISO GRUB. Политика ядра — последовательный shell, диспетчеризация команд, VFS в памяти и решения по потокам — написана на Blood. Аппаратная граница (загрузочный stub, таблицы дескрипторов, stub'ы исключений/таймера, переключение контекста и runtime shim) намеренно сведена к минимуму ассемблера/C, поскольку в Blood 0.0.29 нет freestanding-цели, inline-ассемблера и volatile-доступа к сырой памяти.
 
 Проект разделяет две вещи: **пользовательский CLI `bloodos`** — обычный процесс хоста, сообщающий `kernel none`; **образ ядра** — отдельный артефакт, собираемый из `kernel/` и `boot/`.
 
@@ -83,7 +83,7 @@ bloodOS — попытка построить операционную сист�
 | | |
 |---|---|
 | Версия | `0.1.0` (экспериментальная; тегированного релиза нет) |
-| Пользовательский CLI | Чистый Blood 0.0.28, ноль зависимостей, 48 VM-тестов |
+| Пользовательский CLI | Чистый Blood 0.0.29, ноль зависимостей, 48 VM-тестов |
 | Образ ядра | Загрузочный x86-64 `kernel.elf` / GRUB ISO; ядро Blood + минимальная загрузочная граница |
 | CI ядра | Check, lint, сборка, ISO, сценарная загрузка QEMU (`-smp 2`) |
 | Лицензия | MIT (только оригинальный код — см. [Лицензия](#лицензия)) |
@@ -92,15 +92,15 @@ bloodOS — попытка построить операционную сист�
 
 ### Предварительные требования
 
-- **Blood 0.0.28** (закреплён в `package.blood` и `kernel/package.blood`)
+- **Blood 0.0.29** (закреплён в `package.blood` и `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) для нативной компоновки и ассемблирования ядра
 - **Для образа ядра:** QEMU (`qemu-system-x86_64`) и для ISO — `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Установка Blood 0.0.28:
+Установка Blood 0.0.29:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ Workflow ядра (`.github/workflows/kernel.yml`) проверяет и лин�
 
 ## Ограничения
 
-**Пробелы инструментария (Blood 0.0.28)**
+**Пробелы инструментария (Blood 0.0.29)**
 
 - Нет freestanding/bare-metal цели; Blood нацелен на хост-платформы и линкует runtime.
 - Нет inline-ассемблера или привилегированных интринсиков для таблиц дескрипторов, ловушек, таблиц страниц или входа `syscall`.
@@ -345,7 +345,7 @@ Issues и pull request'ы приветствуются. Перед открыт�
 
 1. Запустите пользовательские проверки (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Для изменений ядра запустите check/lint ядра и тест загрузки QEMU или убедитесь, что workflow `Kernel` проходит.
-3. Привязывайте утверждения к коду и тестам; если Blood 0.0.28 не может что-то выразить, задокументируйте это в [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md), а не обходите скопированным или заимствованным кодом.
+3. Привязывайте утверждения к коду и тестам; если Blood 0.0.29 не может что-то выразить, задокументируйте это в [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md), а не обходите скопированным или заимствованным кодом.
 4. Не добавляйте код, скопированный из ядра Linux или других проектов; Linux изучается только как справочник для чтения по форме интерфейсов.
 
 ## Лицензия

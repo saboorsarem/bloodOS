@@ -5,7 +5,7 @@ processes, copy-on-write `fork` over 4 KiB page tables, an ELF64 program loader 
 `exec` (with argv/env), `wait`, bidirectional VFS-backed user file descriptors
 (`open`/`read`/`write`/`readdir`/`unlink`),
 and both `int 0x80` and `syscall`/`sysret` syscall entries with per-CPU GS state.
-It is real: the kernel builds from Blood 0.0.28 sources
+It is real: the kernel builds from Blood 0.0.29 sources
 plus a minimal assembly/C hardware boundary, boots under QEMU x86-64, prints
 `Hello from bloodOS!` on the serial console, runs a preemptive round-robin scheduler
 over kernel threads and ring-3 processes, gives each process its own page tables with
@@ -266,7 +266,7 @@ kernel banner); `scripts/make-disk.sh` copies the ISO into a raw image for
 
 ## Why there is assembly and C at all
 
-Blood 0.0.28 compiles for host targets (Linux, macOS, Windows, wasm32) and has no
+Blood 0.0.29 compiles for host targets (Linux, macOS, Windows, wasm32) and has no
 freestanding target, no inline assembly, no custom entry point and no way to control
 the linker layout from Blood. The kernel therefore uses the smallest possible hardware
 boundary outside Blood:
@@ -288,7 +288,7 @@ inside the kernel): fixed-size arrays only.
 
 ## Build and boot locally
 
-Requirements: Blood 0.0.28, clang/lld (LLVM), QEMU (`qemu-system-x86_64`), and for
+Requirements: Blood 0.0.29, clang/lld (LLVM), QEMU (`qemu-system-x86_64`), and for
 the ISO: `grub-mkrescue`.
 
 ```bash

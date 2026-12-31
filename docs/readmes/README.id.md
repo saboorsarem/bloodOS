@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisensi: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>Proyek sistem operasi bertahap yang ditulis dalam Blood.</strong><br>
+  **Proyek sistem operasi bertahap yang ditulis dalam Blood.**<br>
   CLI dan lapisan pustaka ruang pengguna dalam Blood murni, plus image kernel x86-64 yang dapat di-boot dengan proses ring 3, fork COW, loader ELF64 statis, VFS in-memory, dan bring-up SMP.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## Bahasa
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [**Bahasa Indonesia**](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <strong>Bahasa Indonesia</strong> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="Ikuti saya di X"></a>
@@ -48,11 +48,11 @@
 
 ## Ikhtisar
 
-bloodOS adalah upaya membangun sistem operasi dalam [Blood](https://github.com/anomalyco/blood) 0.0.28 sambil secara eksplisit menyatakan apa yang bisa dan tidak bisa diekspresikan toolchain. Repositori diorganisir dalam fase, masing-masing dengan kriteria keluar yang dapat diperiksa:
+bloodOS adalah upaya membangun sistem operasi dalam [Blood](https://github.com/anomalyco/blood) 0.0.29 sambil secara eksplisit menyatakan apa yang bisa dan tidak bisa diekspresikan toolchain. Repositori diorganisir dalam fase, masing-masing dengan kriteria keluar yang dapat diperiksa:
 
 1. **Dasar ruang pengguna (`src/`)** — CLI `bloodos` yang berfungsi, modul pustaka, dan 48 uji VM. Kode ini adalah Blood murni, tanpa dependensi eksternal dan tanpa FFI.
 2. **Inti ruang pengguna dan prototipe (`src/`)** — VFS in-memory, tabel proses, lapisan fakta host, mesin shell/pipeline, plus prototipe struktur data berbentuk kernel yang dapat diuji (alokator first-fit, ring buffer, penjadwal round-robin, tabel dispatch panggilan sistem).
-3. **Bring-up kernel yang dapat di-boot (`boot/`, `kernel/`, `user/`)** — image kernel x86-64 nyata yang di-boot di QEMU melalui ISO multiboot GRUB. Kebijakan kernel — shell serial, dispatch perintah, VFS in-memory, dan keputusan thread — ditulis dalam Blood. Batas perangkat keras (stub boot, tabel deskriptor, stub exception/timer, context switch, dan shim runtime) sengaja dijaga minimal dalam assembly/C karena Blood 0.0.28 tidak memiliki target freestanding, assembly inline, maupun akses memori mentah volatil.
+3. **Bring-up kernel yang dapat di-boot (`boot/`, `kernel/`, `user/`)** — image kernel x86-64 nyata yang di-boot di QEMU melalui ISO multiboot GRUB. Kebijakan kernel — shell serial, dispatch perintah, VFS in-memory, dan keputusan thread — ditulis dalam Blood. Batas perangkat keras (stub boot, tabel deskriptor, stub exception/timer, context switch, dan shim runtime) sengaja dijaga minimal dalam assembly/C karena Blood 0.0.29 tidak memiliki target freestanding, assembly inline, maupun akses memori mentah volatil.
 
 Proyek memisahkan dua hal: **CLI `bloodos` ruang pengguna** adalah proses host biasa dan melaporkan `kernel none`; **image kernel** adalah artefak terpisah yang dibangun dari `kernel/` dan `boot/`.
 
@@ -83,7 +83,7 @@ Proyek memisahkan dua hal: **CLI `bloodos` ruang pengguna** adalah proses host b
 | | |
 |---|---|
 | Versi | `0.1.0` (eksperimental; belum ada rilis bertag) |
-| CLI ruang pengguna | Blood murni 0.0.28, nol dependensi, 48 uji VM |
+| CLI ruang pengguna | Blood murni 0.0.29, nol dependensi, 48 uji VM |
 | Image kernel | `kernel.elf` x86-64 yang dapat di-boot / ISO GRUB; kernel Blood + batas boot minimal |
 | CI kernel | Check, lint, build, ISO, boot QEMU berskrip (`-smp 2`) |
 | Lisensi | MIT (hanya kode asli — lihat [Lisensi](#lisensi)) |
@@ -92,15 +92,15 @@ Proyek memisahkan dua hal: **CLI `bloodos` ruang pengguna** adalah proses host b
 
 ### Prasyarat
 
-- **Blood 0.0.28** (dipin di `package.blood` dan `kernel/package.blood`)
+- **Blood 0.0.29** (dipin di `package.blood` dan `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) untuk linking native dan perakitan kernel
 - **Untuk image kernel:** QEMU (`qemu-system-x86_64`) dan untuk ISO, `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Instal Blood 0.0.28:
+Instal Blood 0.0.29:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ Fase lengkap, kriteria keluar, dan penghambat ada di [docs/ROADMAP.md](../../doc
 
 ## Batasan
 
-**Celah toolchain (Blood 0.0.28)**
+**Celah toolchain (Blood 0.0.29)**
 
 - Tidak ada target freestanding/bare-metal; Blood menargetkan platform host dan menautkan runtime.
 - Tidak ada assembly inline atau intrinsik istimewa untuk tabel deskriptor, trap, tabel halaman, atau entri `syscall`.
@@ -345,7 +345,7 @@ Issue dan pull request diterima. Sebelum membuka PR:
 
 1. Jalankan gerbang ruang pengguna (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Untuk perubahan kernel, jalankan check/lint kernel dan uji boot QEMU, atau pastikan workflow `Kernel` lulus.
-3. Jaga klaim tetap terkait kode dan uji; jika Blood 0.0.28 tidak dapat mengekspresikan sesuatu, dokumentasikan di [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) alih-alih mengakalinya dengan kode salinan atau pinjaman.
+3. Jaga klaim tetap terkait kode dan uji; jika Blood 0.0.29 tidak dapat mengekspresikan sesuatu, dokumentasikan di [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) alih-alih mengakalinya dengan kode salinan atau pinjaman.
 4. Jangan menambah kode yang disalin dari kernel Linux atau proyek lain; Linux dipelajari hanya sebagai referensi baca-saja untuk bentuk antarmuka.
 
 ## Lisensi

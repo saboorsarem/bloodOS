@@ -10,6 +10,10 @@ This section tracks the pure-Blood userspace core, kernel-adjacent prototypes an
 bootable x86-64 kernel image developed on `main`. Nothing here is tagged or released
 yet; version 0.1.0 remains the Phase 0 baseline.
 
+### Changed
+
+- Upgraded the pinned Blood toolchain to `0.0.29` (`package.blood`, `kernel/package.blood`); README, localized READMEs, docs, CI workflows, `src/version.blood` and the cover now reference `0.0.29`.
+
 ### Documentation
 
 - Added a refined logo suite under `assets/`: a sculpted droplet/power-symbol mark

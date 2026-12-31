@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="라이선스: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>Blood로 작성된 단계별 운영체제 프로젝트.</strong><br>
+  **Blood로 작성된 단계별 운영체제 프로젝트.**<br>
   순수 Blood 사용자 공간 CLI 및 라이브러리 계층과, ring 3 프로세스, COW fork, 정적 ELF64 로더, 메모리 내 VFS, SMP 브링업을 갖춘 부팅 가능한 x86-64 커널 이미지.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## 언어
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [**한국어**](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong>한국어</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="X에서 팔로우하기"></a>
@@ -48,11 +48,11 @@
 
 ## 개요
 
-bloodOS는 [Blood](https://github.com/anomalyco/blood) 0.0.28로 운영체제를 구축하려는 시도이며, 툴체인이 무엇을 표현할 수 있고 없는지 명시합니다. 저장소는 각각 검증 가능한 종료 기준을 가진 단계로 구성됩니다:
+bloodOS는 [Blood](https://github.com/anomalyco/blood) 0.0.29로 운영체제를 구축하려는 시도이며, 툴체인이 무엇을 표현할 수 있고 없는지 명시합니다. 저장소는 각각 검증 가능한 종료 기준을 가진 단계로 구성됩니다:
 
 1. **사용자 공간 기반 (`src/`)** — 동작하는 `bloodos` CLI, 라이브러리 모듈, 48개의 VM 테스트. 이 코드는 순수 Blood이며 외부 의존성이 없고 FFI를 사용하지 않습니다.
 2. **사용자 공간 코어와 프로토타입 (`src/`)** — 메모리 내 VFS, 프로세스 테이블, 호스트 사실 계층, 셸/파이프라인 엔진, 그리고 테스트 가능한 커널 형태의 자료 구조 프로토타입(최초 적합 할당자, 링 버퍼, 라운드 로빈 스케줄러, 시스템 콜 디스패치 테이블).
-3. **부팅 가능한 커널 브링업 (`boot/`, `kernel/`, `user/`)** — GRUB multiboot ISO를 통해 QEMU에서 부팅되는 실제 x86-64 커널 이미지. 커널 정책 — 직렬 셸, 명령 디스패치, 메모리 내 VFS, 스레드 결정 — 은 Blood입니다. 하드웨어 경계(부트 스텁, 디스크립터 테이블, 예외/타이머 스텁, 컨텍스트 스위치, 런타임 shim)는 Blood 0.0.28에 freestanding 타깃, 인라인 어셈블리, 휘발성 원시 메모리 접근이 없기 때문에 의도적으로 최소한의 어셈블리/C로 유지됩니다.
+3. **부팅 가능한 커널 브링업 (`boot/`, `kernel/`, `user/`)** — GRUB multiboot ISO를 통해 QEMU에서 부팅되는 실제 x86-64 커널 이미지. 커널 정책 — 직렬 셸, 명령 디스패치, 메모리 내 VFS, 스레드 결정 — 은 Blood입니다. 하드웨어 경계(부트 스텁, 디스크립터 테이블, 예외/타이머 스텁, 컨텍스트 스위치, 런타임 shim)는 Blood 0.0.29에 freestanding 타깃, 인라인 어셈블리, 휘발성 원시 메모리 접근이 없기 때문에 의도적으로 최소한의 어셈블리/C로 유지됩니다.
 
 프로젝트는 두 가지를 분리합니다: **사용자 공간 `bloodos` CLI**는 일반 호스트 프로세스이며 `kernel none`을 보고합니다; **커널 이미지**는 `kernel/`과 `boot/`에서 빌드되는 별도 산출물입니다.
 
@@ -83,7 +83,7 @@ bloodOS는 [Blood](https://github.com/anomalyco/blood) 0.0.28로 운영체제를
 | | |
 |---|---|
 | 버전 | `0.1.0` (실험적; 태그된 릴리스 없음) |
-| 사용자 공간 CLI | 순수 Blood 0.0.28, 의존성 제로, VM 테스트 48개 |
+| 사용자 공간 CLI | 순수 Blood 0.0.29, 의존성 제로, VM 테스트 48개 |
 | 커널 이미지 | 부팅 가능한 x86-64 `kernel.elf` / GRUB ISO; Blood 커널 + 최소 부트 경계 |
 | 커널 CI | Check, lint, 빌드, ISO, 스크립트화 QEMU 부팅(`-smp 2`) |
 | 라이선스 | MIT(원본 코드만 — [라이선스](#라이선스) 참조) |
@@ -92,15 +92,15 @@ bloodOS는 [Blood](https://github.com/anomalyco/blood) 0.0.28로 운영체제를
 
 ### 사전 요구 사항
 
-- **Blood 0.0.28** (`package.blood`와 `kernel/package.blood`에 고정)
+- **Blood 0.0.29** (`package.blood`와 `kernel/package.blood`에 고정)
 - **Clang/LLD** (Clang 16+) — 네이티브 링크와 커널 어셈블용
 - **커널 이미지용:** QEMU(`qemu-system-x86_64`), ISO용 `grub-mkrescue`(`grub-pc-bin`, `xorriso`, `mtools`)
 
-Blood 0.0.28 설치:
+Blood 0.0.29 설치:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 ## 제한 사항
 
-**툴체인 격차 (Blood 0.0.28)**
+**툴체인 격차 (Blood 0.0.29)**
 
 - freestanding/베어메탈 타깃 없음; Blood는 호스트 플랫폼을 대상으로 하며 런타임을 링크합니다.
 - 디스크립터 테이블, 트랩, 페이지 테이블 또는 `syscall` 진입을 위한 인라인 어셈블리나 특권 내장 함수 없음.
@@ -345,7 +345,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 1. 사용자 공간 게이트를 실행하세요(`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. 커널 변경의 경우 커널 check/lint와 QEMU 부팅 테스트를 실행하거나 `Kernel` 워크플로 통과를 확인하세요.
-3. 주장을 코드와 테스트에 연결하세요; Blood 0.0.28이 표현할 수 없는 것은 복사하거나 빌려온 코드로 우회하지 말고 [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md)에 기록하세요.
+3. 주장을 코드와 테스트에 연결하세요; Blood 0.0.29이 표현할 수 없는 것은 복사하거나 빌려온 코드로 우회하지 말고 [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md)에 기록하세요.
 4. Linux 커널이나 다른 프로젝트에서 복사한 코드를 추가하지 마세요; Linux는 인터페이스 형태에 대한 읽기 전용 참고 자료로만 연구합니다.
 
 ## 라이선스

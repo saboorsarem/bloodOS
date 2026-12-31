@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="授權：MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>一個以 Blood 撰寫的分階段作業系統專案。</strong><br>
+  **一個以 Blood 撰寫的分階段作業系統專案。**<br>
   純 Blood 的使用者態 CLI 與函式庫層，以及可開機的 x86-64 核心映像，支援 ring 3 行程、COW fork、靜態 ELF64 載入器、記憶體 VFS 與 SMP 啟動。
 </p>
 
@@ -24,7 +24,7 @@
 
 ## 語言
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [**繁體中文**](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>繁體中文</strong> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="在 X 上追蹤我"></a>
@@ -48,11 +48,11 @@
 
 ## 概觀
 
-bloodOS 嘗試以 [Blood](https://github.com/anomalyco/blood) 0.0.28 建構作業系統，並明確說明工具鏈能表達什麼、不能表達什麼。儲存庫依階段組織，每個階段都有可檢查的退出條件：
+bloodOS 嘗試以 [Blood](https://github.com/anomalyco/blood) 0.0.29 建構作業系統，並明確說明工具鏈能表達什麼、不能表達什麼。儲存庫依階段組織，每個階段都有可檢查的退出條件：
 
 1. **使用者態基線（`src/`）** — 可用的 `bloodos` CLI、函式庫模組與 48 個 VM 測試。這些程式碼是純 Blood，沒有外部相依，也不使用 FFI。
 2. **使用者態核心與原型（`src/`）** — 記憶體 VFS、行程表、主機事實層、shell/管線引擎，以及可測試的核心形態資料結構原型（首次適應配置器、環形緩衝區、輪轉排程器、系統呼叫分派表）。
-3. **可開機核心的 bring-up（`boot/`、`kernel/`、`user/`）** — 真實的核心映像，透過 GRUB multiboot ISO 在 QEMU 中開機。核心策略——序列埠 shell、命令分派、記憶體 VFS 與執行緒決策——由 Blood 實作。硬體邊界（開機樁、描述符表、例外/計時器樁、內容切換與執行期 shim）刻意保持為少量組譯/C，因為 Blood 0.0.28 沒有 freestanding 目標、內嵌組譯或易失性原始記憶體存取。
+3. **可開機核心的 bring-up（`boot/`、`kernel/`、`user/`）** — 真實的核心映像，透過 GRUB multiboot ISO 在 QEMU 中開機。核心策略——序列埠 shell、命令分派、記憶體 VFS 與執行緒決策——由 Blood 實作。硬體邊界（開機樁、描述符表、例外/計時器樁、內容切換與執行期 shim）刻意保持為少量組譯/C，因為 Blood 0.0.29 沒有 freestanding 目標、內嵌組譯或易失性原始記憶體存取。
 
 專案將兩件事分開：**使用者態 `bloodos` CLI** 是一般主機行程，回報 `kernel none`；**核心映像** 是由 `kernel/` 與 `boot/` 建置的獨立產物。
 
@@ -83,7 +83,7 @@ bloodOS 嘗試以 [Blood](https://github.com/anomalyco/blood) 0.0.28 建構作�
 | | |
 |---|---|
 | 版本 | `0.1.0`（實驗性；尚無標籤版本） |
-| 使用者態 CLI | 純 Blood 0.0.28，零相依，48 個 VM 測試 |
+| 使用者態 CLI | 純 Blood 0.0.29，零相依，48 個 VM 測試 |
 | 核心映像 | 可開機的 x86-64 `kernel.elf` / GRUB ISO；Blood 核心 + 最小開機邊界 |
 | 核心 CI | Check、lint、建置、ISO、腳本化 QEMU 開機（`-smp 2`） |
 | 授權 | MIT（僅原創程式碼 — 見[授權](#授權)） |
@@ -92,15 +92,15 @@ bloodOS 嘗試以 [Blood](https://github.com/anomalyco/blood) 0.0.28 建構作�
 
 ### 前置條件
 
-- **Blood 0.0.28**（固定於 `package.blood` 與 `kernel/package.blood`）
+- **Blood 0.0.29**（固定於 `package.blood` 與 `kernel/package.blood`）
 - **Clang/LLD**（Clang 16+），用於原生連結與核心組譯
 - **核心映像需要：** QEMU（`qemu-system-x86_64`），以及建置 ISO 所需的 `grub-mkrescue`（`grub-pc-bin`、`xorriso`、`mtools`）
 
-安裝 Blood 0.0.28：
+安裝 Blood 0.0.29：
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 ## 限制
 
-**工具鏈缺口（Blood 0.0.28）**
+**工具鏈缺口（Blood 0.0.29）**
 
 - 沒有 freestanding/裸機目標；Blood 面向主機平台並連結執行期。
 - 沒有用於描述符表、陷阱、頁表或 `syscall` 進入點的內嵌組譯或特權內建函式。
@@ -345,7 +345,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 1. 執行使用者態檢查（`blood check`、`blood lint src/`、`blood test --engine vm --all-reaching`、`bash tests/integration.sh ./bloodos`）。
 2. 核心變更請執行核心 check/lint 與 QEMU 開機測試，或確認 `Kernel` 工作流程通過。
-3. 讓聲明與程式碼和測試保持一致；若 Blood 0.0.28 無法表達某事，請在 [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) 中記錄，而不是用複製或借用的程式碼繞過。
+3. 讓聲明與程式碼和測試保持一致；若 Blood 0.0.29 無法表達某事，請在 [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) 中記錄，而不是用複製或借用的程式碼繞過。
 4. 不要加入從 Linux 核心或其他專案複製的程式碼；Linux 僅作為介面形態的唯讀參考進行研究。
 
 ## 授權

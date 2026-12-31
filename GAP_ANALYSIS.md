@@ -1,14 +1,14 @@
-# Gap analysis — what Blood 0.0.28 can and cannot do for an OS
+# Gap analysis — what Blood 0.0.29 can and cannot do for an OS
 
 This document is the honest ledger between bloodOS' goal (an operating system written
-in pure Blood) and what the Blood 0.0.28 toolchain actually permits today. Every
-"BLOCKED" item below was checked against the 0.0.28 release (compiler, stdlib and
+in pure Blood) and what the Blood 0.0.29 toolchain actually permits today. Every
+"BLOCKED" item below was checked against the 0.0.29 release (compiler, stdlib and
 documented guide) rather than assumed. If a future Blood release adds one of these
 capabilities, the corresponding phase in [docs/ROADMAP.md](docs/ROADMAP.md) unblocks.
 
 ## Summary
 
-| Capability an OS needs | Blood 0.0.28 | Consequence for bloodOS |
+| Capability an OS needs | Blood 0.0.29 | Consequence for bloodOS |
 |---|---|---|
 | Freestanding / bare-metal target | **Missing** — targets are Linux, macOS, Windows and wasm32 only | Phase 1 cannot produce a bootable image |
 | Inline assembly | **Missing** — no `asm` construct in the language | No boot stubs, no IDT/GDT loads, no `syscall`/`iret` emission |
@@ -26,7 +26,7 @@ capabilities, the corresponding phase in [docs/ROADMAP.md](docs/ROADMAP.md) unbl
 
 ## What Phase 0 uses, and why it is enough for now
 
-Blood 0.0.28 can build ordinary native programs on Linux, macOS and Windows. That is
+Blood 0.0.29 can build ordinary native programs on Linux, macOS and Windows. That is
 exactly the surface Phase 0 needs. The delivered modules (`paths`, `args`, `envx`,
 `fileops`, `procinfo`, `version`, CLI `bloodos`) are written 100 % in Blood, use only
 `std.sys.*`, `std.bytes`, `std.os`, `std.fs_ops`, and `std.fs_ops.walk_dir`, and make no
@@ -107,7 +107,7 @@ land in the language, update the table above and move the matching phase from
 
 ## Phase 1 verification — what was tested in userspace, what stays blocked
 
-Phase 1 (unreleased) built the parts of the OS that Blood 0.0.28 can actually
+Phase 1 (unreleased) built the parts of the OS that Blood 0.0.29 can actually
 express and test. Nothing in the gap below was removed; Phase 1 simply filled the
 space between "userspace utilities" and "kernel".
 

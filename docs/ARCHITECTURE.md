@@ -91,7 +91,7 @@ Because the CLI only ever talks to those services, swapping the host for a kerne
 
 ## Why there is no kernel in this repository
 
-Blood 0.0.28 targets Linux, macOS, Windows and wasm32 and produces binaries linked against the host C library. It has no `no_std` mode, no inline assembly and no way to emit a bare-metal image. A "kernel" written today would either violate the pure-Blood rule (dropping to C or assembler) or be a lie. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the precise list of missing features and [SYSCALLS.md](SYSCALLS.md) for the host calls in use.
+Blood 0.0.29 targets Linux, macOS, Windows and wasm32 and produces binaries linked against the host C library. It has no `no_std` mode, no inline assembly and no way to emit a bare-metal image. A "kernel" written today would either violate the pure-Blood rule (dropping to C or assembler) or be a lie. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the precise list of missing features and [SYSCALLS.md](SYSCALLS.md) for the host calls in use.
 
 ---
 

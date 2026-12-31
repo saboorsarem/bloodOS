@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Licentie: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>Een gefaseerd besturingssysteemproject geschreven in Blood.</strong><br>
+  **Een gefaseerd besturingssysteemproject geschreven in Blood.**<br>
   Een pure-Blood CLI en bibliotheeklaag in userspace, plus een opstartbare x86-64-kernelimage met ring 3-processen, COW-fork, een statische ELF64-loader, een in-memory VFS en SMP-bring-up.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## Taal
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [**Nederlands**](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <strong>Nederlands</strong> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="Volg mij op X"></a>
@@ -48,11 +48,11 @@
 
 ## Overzicht
 
-bloodOS is een poging een besturingssysteem te bouwen in [Blood](https://github.com/anomalyco/blood) 0.0.28 en daarbij expliciet te zijn over wat de toolchain wel en niet kan uitdrukken. De repository is in fasen georganiseerd, elk met een controleerbaar afsluitcriterium:
+bloodOS is een poging een besturingssysteem te bouwen in [Blood](https://github.com/anomalyco/blood) 0.0.29 en daarbij expliciet te zijn over wat de toolchain wel en niet kan uitdrukken. De repository is in fasen georganiseerd, elk met een controleerbaar afsluitcriterium:
 
 1. **Userspace-basis (`src/`)** — een werkende `bloodos` CLI, bibliotheekmodules en 48 VM-tests. Deze code is pure Blood, heeft geen externe afhankelijkheden en gebruikt geen FFI.
 2. **Userspace-kern en prototypes (`src/`)** — een in-memory VFS, procestabel, host-feitenlaag, shell/pipeline-engine, plus testbare prototypes van kernelvormige datastructuren (first-fit allocator, ringbuffer, round-robin scheduler, syscall-dispatchtabel).
-3. **Bring-up van een opstartbare kernel (`boot/`, `kernel/`, `user/`)** — een echte x86-64-kernelimage die in QEMU boot via een GRUB-multiboot-ISO. Het kernelbeleid — seriële shell, commandodispatch, in-memory VFS en threadbeslissingen — is Blood. De hardwaregrens (bootstub, descriptortabellen, exception-/timerstubs, contextwissel en runtime-shim) is bewust een minimum aan assembly/C omdat Blood 0.0.28 geen freestanding target, inline-assembly of vluchtige ruwe geheugentoegang heeft.
+3. **Bring-up van een opstartbare kernel (`boot/`, `kernel/`, `user/`)** — een echte x86-64-kernelimage die in QEMU boot via een GRUB-multiboot-ISO. Het kernelbeleid — seriële shell, commandodispatch, in-memory VFS en threadbeslissingen — is Blood. De hardwaregrens (bootstub, descriptortabellen, exception-/timerstubs, contextwissel en runtime-shim) is bewust een minimum aan assembly/C omdat Blood 0.0.29 geen freestanding target, inline-assembly of vluchtige ruwe geheugentoegang heeft.
 
 Het project scheidt twee dingen: de **userspace-CLI `bloodos`** is een gewoon hostproces en meldt `kernel none`; de **kernelimage** is een apart artefact dat uit `kernel/` en `boot/` wordt gebouwd.
 
@@ -83,7 +83,7 @@ Het project scheidt twee dingen: de **userspace-CLI `bloodos`** is een gewoon ho
 | | |
 |---|---|
 | Versie | `0.1.0` (experimenteel; nog geen getagde release) |
-| Userspace-CLI | Pure Blood 0.0.28, nul afhankelijkheden, 48 VM-tests |
+| Userspace-CLI | Pure Blood 0.0.29, nul afhankelijkheden, 48 VM-tests |
 | Kernelimage | Opstartbare x86-64 `kernel.elf` / GRUB-ISO; Blood-kernel + minimale bootgrens |
 | Kernel-CI | Check, lint, build, ISO, gescripte QEMU-boot (`-smp 2`) |
 | Licentie | MIT (alleen originele code — zie [Licentie](#licentie)) |
@@ -92,15 +92,15 @@ Het project scheidt twee dingen: de **userspace-CLI `bloodos`** is een gewoon ho
 
 ### Vereisten
 
-- **Blood 0.0.28** (vastgezet in `package.blood` en `kernel/package.blood`)
+- **Blood 0.0.29** (vastgezet in `package.blood` en `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) voor native linking en kernel-assembly
 - **Voor de kernelimage:** QEMU (`qemu-system-x86_64`) en voor de ISO `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Blood 0.0.28 installeren:
+Blood 0.0.29 installeren:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ Volledige fasen, afsluitcriteria en blokkades staan in [docs/ROADMAP.md](../../d
 
 ## Beperkingen
 
-**Toolchain-gaten (Blood 0.0.28)**
+**Toolchain-gaten (Blood 0.0.29)**
 
 - Geen freestanding/bare-metal target; Blood richt zich op hostplatforms en linkt een runtime.
 - Geen inline-assembly of geprivilegieerde intrinsics voor descriptortabellen, traps, pagetabellen of `syscall`-entry.
@@ -345,7 +345,7 @@ Issues en pull requests zijn welkom. Voordat je een PR opent:
 
 1. Draai de userspace-gates (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Draai voor kernelwijzigingen de kernel-check/lint en de QEMU-boottest, of bevestig dat de `Kernel`-workflow slaagt.
-3. Houd beweringen gekoppeld aan code en tests; als Blood 0.0.28 iets niet kan uitdrukken, documenteer het in [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) in plaats van het te omzeilen met gekopieerde of geleende code.
+3. Houd beweringen gekoppeld aan code en tests; als Blood 0.0.29 iets niet kan uitdrukken, documenteer het in [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) in plaats van het te omzeilen met gekopieerde of geleende code.
 4. Voeg geen code toe die uit de Linux-kernel of andere projecten is gekopieerd; Linux wordt alleen bestudeerd als read-only referentie voor de vorm van interfaces.
 
 ## Licentie

@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="الرخصة: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>مشروع نظام تشغيل مرحلي مكتوب بلغة Blood.</strong><br>
+  **مشروع نظام تشغيل مرحلي مكتوب بلغة Blood.**<br>
   واجهة سطر أوامر وطبقة مكتبات في فضاء المستخدم مكتوبة بـ Blood الخالص، بالإضافة إلى صورة نواة x86-64 قابلة للإقلاع تدعم عمليات ring 3 وfork بالنسخ عند الكتابة ومحمّل ELF64 ثابت وVFS في الذاكرة وتهيئة SMP.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## اللغة
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [**العربية**](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <strong>العربية</strong> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="تابعني على X"></a>
@@ -48,11 +48,11 @@
 
 ## نظرة عامة
 
-bloodOS محاولة لبناء نظام تشغيل بلغة [Blood](https://github.com/anomalyco/blood) 0.0.28 مع الإفصاح الصريح عما تستطيع سلسلة الأدوات التعبير عنه وما لا تستطيع. المستودع منظّم على مراحل، لكل منها معيار خروج قابل للتحقق:
+bloodOS محاولة لبناء نظام تشغيل بلغة [Blood](https://github.com/anomalyco/blood) 0.0.29 مع الإفصاح الصريح عما تستطيع سلسلة الأدوات التعبير عنه وما لا تستطيع. المستودع منظّم على مراحل، لكل منها معيار خروج قابل للتحقق:
 
 1. **أساس فضاء المستخدم (`src/`)** — واجهة `bloodos` عاملة ووحدات مكتبات و48 اختبار VM. هذا الكود هو Blood خالص، بلا تبعيات خارجية ولا FFI.
 2. **نواة فضاء المستخدم والنماذج الأولية (`src/`)** — VFS في الذاكرة وجدول عمليات وطبقة حقائق المضيف ومحرك صدفة/خطوط أنابيب، إضافة إلى نماذج أولية قابلة للاختبار لهياكل بيانات على شكل النواة (مخصّص first-fit، مخزن حلقي، مجدول round-robin، جدول توزيع نداءات النظام).
-3. **تهيئة نواة قابلة للإقلاع (`boot/`، `kernel/`، `user/`)** — صورة نواة x86-64 حقيقية تُقلع تحت QEMU عبر ISO متعدد الإقلاع من GRUB. سياسة النواة — صدفة تسلسلية وتوزيع أوامر وVFS في الذاكرة وقرارات الخيوط — هي Blood. حدود العتاد (stub الإقلاع، جداول الواصفات، stubs الاستثناءات/المؤقت، تبديل السياق وshim وقت التشغيل) تبقى عمداً قليلاً من التجميع/C لأن Blood 0.0.28 لا يملك هدف freestanding ولا تجميعاً مضمّناً ولا وصولاً متطايراً للذاكرة الخام.
+3. **تهيئة نواة قابلة للإقلاع (`boot/`، `kernel/`، `user/`)** — صورة نواة x86-64 حقيقية تُقلع تحت QEMU عبر ISO متعدد الإقلاع من GRUB. سياسة النواة — صدفة تسلسلية وتوزيع أوامر وVFS في الذاكرة وقرارات الخيوط — هي Blood. حدود العتاد (stub الإقلاع، جداول الواصفات، stubs الاستثناءات/المؤقت، تبديل السياق وshim وقت التشغيل) تبقى عمداً قليلاً من التجميع/C لأن Blood 0.0.29 لا يملك هدف freestanding ولا تجميعاً مضمّناً ولا وصولاً متطايراً للذاكرة الخام.
 
 يفصل المشروع بين أمرين: **واجهة `bloodos` في فضاء المستخدم** عملية مضيف عادية وتُبلغ `kernel none`؛ و**صورة النواة** أثر منفصل يُبنى من `kernel/` و`boot/`.
 
@@ -83,7 +83,7 @@ bloodOS محاولة لبناء نظام تشغيل بلغة [Blood](https://git
 | | |
 |---|---|
 | الإصدار | `0.1.0` (تجريبي؛ لا إصدار موسوم بعد) |
-| واجهة فضاء المستخدم | Blood خالص 0.0.28، صفر تبعيات، 48 اختبار VM |
+| واجهة فضاء المستخدم | Blood خالص 0.0.29، صفر تبعيات، 48 اختبار VM |
 | صورة النواة | `kernel.elf` x86-64 قابلة للإقلاع / ISO من GRUB؛ نواة Blood + حدود إقلاع دنيا |
 | CI النواة | Check وlint وبناء وISO وإقلاع QEMU آلي (`-smp 2`) |
 | الرخصة | MIT (الكود الأصلي فقط — راجع [الرخصة](#الرخصة)) |
@@ -92,15 +92,15 @@ bloodOS محاولة لبناء نظام تشغيل بلغة [Blood](https://git
 
 ### المتطلبات المسبقة
 
-- **Blood 0.0.28** (مثبّت في `package.blood` و`kernel/package.blood`)
+- **Blood 0.0.29** (مثبّت في `package.blood` و`kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) للربط الأصلي وتجميع النواة
 - **لصورة النواة:** QEMU (`qemu-system-x86_64`) وللـ ISO أداة `grub-mkrescue` (`grub-pc-bin`، `xorriso`، `mtools`)
 
-تثبيت Blood 0.0.28:
+تثبيت Blood 0.0.29:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 ## القيود
 
-**فجوات سلسلة الأدوات (Blood 0.0.28)**
+**فجوات سلسلة الأدوات (Blood 0.0.29)**
 
 - لا هدف freestanding/عتاد عارٍ؛ يستهدف Blood منصات المضيف ويربط وقت تشغيل.
 - لا تجميع مضمّن ولا دوال باطنة خاصة لجداول الواصفات أو الفخاخ أو جداول الصفحات أو مدخل `syscall`.
@@ -345,7 +345,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 1. شغّل بوابات فضاء المستخدم (`blood check` و`blood lint src/` و`blood test --engine vm --all-reaching` و`bash tests/integration.sh ./bloodos`).
 2. لتغييرات النواة، شغّل check/lint النواة واختبار إقلاع QEMU، أو تأكد من نجاح سير عمل `Kernel`.
-3. أبقِ الادعاءات مرتبطة بالكود والاختبارات؛ إن لم يستطع Blood 0.0.28 التعبير عن شيء فوثّقه في [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) بدلاً من الالتفاف عليه بكود منسوخ أو مستعار.
+3. أبقِ الادعاءات مرتبطة بالكود والاختبارات؛ إن لم يستطع Blood 0.0.29 التعبير عن شيء فوثّقه في [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) بدلاً من الالتفاف عليه بكود منسوخ أو مستعار.
 4. لا تضف كوداً منسوخاً من نواة Linux أو مشاريع أخرى؛ تُدرس Linux فقط كمرجع للقراءة فقط لشكل الواجهات.
 
 ## الرخصة

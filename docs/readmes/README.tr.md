@@ -10,11 +10,11 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisans: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-e11d3a" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
 </p>
 
 <p align="center">
-  <strong>Blood ile yazılmış aşamalı bir işletim sistemi projesi.</strong><br>
+  **Blood ile yazılmış aşamalı bir işletim sistemi projesi.**<br>
   Saf Blood ile kullanıcı alanı CLI ve kütüphane katmanı; ayrıca ring 3 süreçleri, COW fork, statik ELF64 yükleyici, bellek içi VFS ve SMP bring-up içeren önyüklenebilir x86-64 çekirdek imajı.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## Dil
 
-[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [**Türkçe**](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
+<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <strong>Türkçe</strong> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="X'te beni takip et"></a>
@@ -48,11 +48,11 @@
 
 ## Genel bakış
 
-bloodOS, [Blood](https://github.com/anomalyco/blood) 0.0.28 ile bir işletim sistemi inşa etme girişimidir ve araç zincirinin neleri ifade edebilip edemeyeceğini açıkça belirtir. Depo, her biri doğrulanabilir bir çıkış kriterine sahip fazlara ayrılmıştır:
+bloodOS, [Blood](https://github.com/anomalyco/blood) 0.0.29 ile bir işletim sistemi inşa etme girişimidir ve araç zincirinin neleri ifade edebilip edemeyeceğini açıkça belirtir. Depo, her biri doğrulanabilir bir çıkış kriterine sahip fazlara ayrılmıştır:
 
 1. **Kullanıcı alanı temeli (`src/`)** — çalışan bir `bloodos` CLI, kütüphane modülleri ve 48 VM testi. Bu kod saf Blood'dur, dış bağımlılığı yoktur ve FFI kullanmaz.
 2. **Kullanıcı alanı çekirdeği ve prototipler (`src/`)** — bellek içi VFS, süreç tablosu, ana makine olgu katmanı, kabuk/boru hattı motoru ve test edilebilir çekirdek biçimli veri yapısı prototipleri (first-fit ayırıcı, halka tampon, round-robin zamanlayıcı, sistem çağrısı dağıtım tablosu).
-3. **Önyüklenebilir çekirdek bring-up'ı (`boot/`, `kernel/`, `user/`)** — QEMU altında GRUB multiboot ISO'su ile önyüklenen gerçek bir x86-64 çekirdek imajı. Çekirdek politikası — seri kabuk, komut dağıtımı, bellek içi VFS ve iş parçacığı kararları — Blood'dur. Donanım sınırı (önyükleme stub'ı, tanımlayıcı tabloları, istisna/zamanlayıcı stub'ları, bağlam değiştirme ve çalışma zamanı shim'i) kasıtlı olarak minimum düzeyde assembly/C'dir çünkü Blood 0.0.28'de freestanding hedef, satır içi assembly veya uçucu ham bellek erişimi yoktur.
+3. **Önyüklenebilir çekirdek bring-up'ı (`boot/`, `kernel/`, `user/`)** — QEMU altında GRUB multiboot ISO'su ile önyüklenen gerçek bir x86-64 çekirdek imajı. Çekirdek politikası — seri kabuk, komut dağıtımı, bellek içi VFS ve iş parçacığı kararları — Blood'dur. Donanım sınırı (önyükleme stub'ı, tanımlayıcı tabloları, istisna/zamanlayıcı stub'ları, bağlam değiştirme ve çalışma zamanı shim'i) kasıtlı olarak minimum düzeyde assembly/C'dir çünkü Blood 0.0.29'de freestanding hedef, satır içi assembly veya uçucu ham bellek erişimi yoktur.
 
 Proje iki şeyi ayrı tutar: **kullanıcı alanı `bloodos` CLI** normal bir ana makine sürecidir ve `kernel none` bildirir; **çekirdek imajı** `kernel/` ve `boot/` dizinlerinden oluşturulan ayrı bir üründür.
 
@@ -83,7 +83,7 @@ Proje iki şeyi ayrı tutar: **kullanıcı alanı `bloodos` CLI** normal bir ana
 | | |
 |---|---|
 | Sürüm | `0.1.0` (deneysel; henüz etiketli sürüm yok) |
-| Kullanıcı alanı CLI | Saf Blood 0.0.28, sıfır bağımlılık, 48 VM testi |
+| Kullanıcı alanı CLI | Saf Blood 0.0.29, sıfır bağımlılık, 48 VM testi |
 | Çekirdek imajı | Önyüklenebilir x86-64 `kernel.elf` / GRUB ISO; Blood çekirdeği + minimum önyükleme sınırı |
 | Çekirdek CI | Check, lint, derleme, ISO, betikli QEMU önyüklemesi (`-smp 2`) |
 | Lisans | MIT (yalnızca özgün kod — bkz. [Lisans](#lisans)) |
@@ -92,15 +92,15 @@ Proje iki şeyi ayrı tutar: **kullanıcı alanı `bloodos` CLI** normal bir ana
 
 ### Ön koşullar
 
-- **Blood 0.0.28** (`package.blood` ve `kernel/package.blood` içinde sabitlenmiş)
+- **Blood 0.0.29** (`package.blood` ve `kernel/package.blood` içinde sabitlenmiş)
 - **Clang/LLD** (Clang 16+) — yerel bağlama ve çekirdek birleştirmesi için
 - **Çekirdek imajı için:** QEMU (`qemu-system-x86_64`) ve ISO için `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Blood 0.0.28'i yükleyin:
+Blood 0.0.29'i yükleyin:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.28
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.28
+toolchain     Blood 0.0.29
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -240,7 +240,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.28, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -276,7 +276,7 @@ docs/
   launch/                Launch notes and drafts
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -317,7 +317,7 @@ Tam fazlar, çıkış kriterleri ve engeller [docs/ROADMAP.md](../../docs/ROADMA
 
 ## Sınırlamalar
 
-**Araç zinciri boşlukları (Blood 0.0.28)**
+**Araç zinciri boşlukları (Blood 0.0.29)**
 
 - Freestanding/çıplak metal hedef yok; Blood ana makine platformlarını hedefler ve bir çalışma zamanı bağlar.
 - Tanımlayıcı tabloları, tuzaklar, sayfa tabloları veya `syscall` girişi için satır içi assembly veya ayrıcalıklı intrinsics yok.
@@ -345,7 +345,7 @@ Issue ve pull request'ler memnuniyetle karşılanır. PR açmadan önce:
 
 1. Kullanıcı alanı kapılarını çalıştırın (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Çekirdek değişiklikleri için çekirdek check/lint ve QEMU önyükleme testini çalıştırın veya `Kernel` iş akışının geçtiğini doğrulayın.
-3. İddiaları kod ve testlere bağlı tutun; Blood 0.0.28 bir şeyi ifade edemiyorsa, kopyalanmış veya ödünç alınmış kodla etrafından dolaşmak yerine [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) içinde belgeleyin.
+3. İddiaları kod ve testlere bağlı tutun; Blood 0.0.29 bir şeyi ifade edemiyorsa, kopyalanmış veya ödünç alınmış kodla etrafından dolaşmak yerine [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) içinde belgeleyin.
 4. Linux çekirdeğinden veya diğer projelerden kopyalanmış kod eklemeyin; Linux yalnızca arayüz biçimi için salt okunur referans olarak incelenir.
 
 ## Lisans

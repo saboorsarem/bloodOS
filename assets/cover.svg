@@ -108,7 +108,7 @@
     <circle cx="462" cy="460" r="4" fill="#ff4d63"/>
     <text x="482" y="467">Ring 3 · COW fork · static ELF64 · SMP bring-up</text>
     <circle cx="462" cy="504" r="4" fill="#ff4d63"/>
-    <text x="482" y="511">Blood 0.0.28 kernel policy + minimal boot boundary</text>
+    <text x="482" y="511">Blood 0.0.29 kernel policy + minimal boot boundary</text>
   </g>
 
   <text x="88" y="578" fill="#707789" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="1.2">github.com/saboorsarem/bloodOS</text>
