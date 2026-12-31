@@ -60,8 +60,19 @@ send() {
   send 'status'
   send 'ticks'
   send 'ticks'
-  send 'user'
-  send 'fault'
+  send 'run 0'
+  send 'run 3'
+  send 'run 4'
+  send 'run 5'
+  send 'run 1'
+  send 'run 6'
+  sleep 1
+  send 'run 2'
+  send 'run 2'
+  sleep 1
+  send 'ps'
+  send 'kill 1'
+  send 'ps'
   send 'spawn'
   send 'spawn'
   send 'ps'
@@ -104,36 +115,50 @@ need "phase-3 multiprocessing image"
 need "PIT timer on IDT vector 32"
 need "round-robin every 5 timer ticks (preemptive)"
 need "IDT vectors 0-31 installed; user faults kill the process"
-need "ring 3 demo via int 0x80"
+need "ring 3 preemptible, per-process page tables, int 0x80"
+need "syscalls:       1 write, 2 exit, 3 ticks, 4 read, 5 open, 6 close"
+need "caps:           console=1, vfs=2, ticks=4 (per-process mask)"
 if ! grep -Eq 'ticks: +[1-9][0-9]*' "$LOG"; then
   echo "FAIL: timer tick counter did not advance" >&2
   exit 1
 fi
 
-# ring 3 user mode: a real int 0x80 program writes and exits; a faulting user
-# program is killed and control returns to the shell
+# ring 3 user mode: isolated per-process address spaces, preemptible slots,
+# int 0x80 syscalls (write, exit, ticks, read, open, close)
 need "hello from ring 3"
-need "user: program exited with status 0"
-need "USERFAULT: ring-3 process killed"
-need "vector: 0x0000000000000006 (invalid opcode)"
-need "action: returning to kernel shell"
-need "user: program exited with status 139"
+need "file says: bloodOS says hi from a kernel file"
+need "open denied"
+need "user read: no console input (0 bytes)"
 
-# kernel survived the user fault: the following commands still answer
-need "spawned pid 2"
-need "spawned pid 3"
-need "spawned pid 2"
-need "spawned pid 3"
-if ! grep -Eq '^[0-9]+ [0-9]+ running [0-9]+ [0-9]+ shell' "$LOG"; then
+# faulting user programs are killed by the kernel instead of panicking
+if [ "$(grep -c 'USERFAULT: ring-3 process killed' "$LOG")" -lt 2 ]; then
+  echo "FAIL: expected two killed ring-3 processes (page fault + invalid opcode)" >&2
+  exit 1
+fi
+need "vector: 0x000000000000000e (page fault)"
+need "cr2:    0x0000000000100000"
+need "vector: 0x0000000000000006 (invalid opcode)"
+need "slot marked exited with status 139"
+
+# user processes are real scheduler slots: two spinning ring-3 programs are
+# preempted by the timer and both accumulate ticks
+if [ "$(grep -Ec '^[0-9]+ [0-9]+ user (ready|running) [1-9][0-9]* 0 0 5 spin' "$LOG")" -lt 2 ]; then
+  echo "FAIL: ring-3 spin processes did not accumulate timer ticks" >&2
+  exit 1
+fi
+# kernel survived the user faults: the following commands still answer
+need "spawned pid 10"
+need "spawned pid 11"
+if ! grep -Eq '^[0-9]+ [0-9]+ kernel running [0-9]+ [0-9]+ 0 0 shell' "$LOG"; then
   echo "FAIL: ps did not show the shell thread running" >&2
   exit 1
 fi
-if [ "$(grep -Ec '^[0-9]+ [0-9]+ (ready|running) [1-9][0-9]* [1-9][0-9]* worker' "$LOG")" -lt 2 ]; then
+if [ "$(grep -Ec '^[0-9]+ [0-9]+ kernel (ready|running) [1-9][0-9]* [1-9][0-9]* 0 0 worker' "$LOG")" -lt 2 ]; then
   echo "FAIL: worker threads did not accumulate ticks and work counters" >&2
   exit 1
 fi
 need "killed thread index 1"
-if ! grep -Eq '^[0-9]+ [0-9]+ exited [0-9]+ [0-9]+ worker' "$LOG"; then
+if ! grep -Eq '^[0-9]+ [0-9]+ kernel exited [0-9]+ [0-9]+ 0 0 worker' "$LOG"; then
   echo "FAIL: kill did not move the thread to exited" >&2
   exit 1
 fi

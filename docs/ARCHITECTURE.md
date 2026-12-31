@@ -207,7 +207,7 @@ kernel/src/kernel.blood  ──►  @export("bloodos_entry")
 | `boot/boot.S` | hardware boundary | asm | multiboot header, long-mode trampoline, page tables (U/S=1), GDT, TLS base, exception/timer/syscall stubs, context switch, thread trampoline, ring-3 enter/resume, demo user programs |
 | `boot/shim.c` | hardware boundary | C | COM1 serial, QEMU exit, IDT/PIC/PIT, runtime GDT + TSS, syscall dispatcher (write, exit), panic and user-fault printers, thread table, minimal libc surface |
 | `boot/linker.ld` | link layout | ld script | 1 MiB load address and section order |
-| `kernel/src/kernel.blood` | kernel | Blood | entry, shell, command dispatch, in-memory VFS, ps/spawn/kill/ticks/user/fault |
+| `kernel/src/kernel.blood` | kernel | Blood | entry, shell, command dispatch, in-memory VFS, ps/spawn/kill/ticks/run |
 | `tools/build-kernel.sh` | tooling | shell | Blood staticlib + clang/lld link |
 | `tools/build-iso.sh` | tooling | shell | GRUB multiboot ISO |
 | `scripts/run-qemu.sh` | verification | shell | boots QEMU, drives ticks/spawn/ps/vfs/panic, asserts exit 35 |
@@ -216,13 +216,19 @@ The boundary is intentionally small and documented in [BOOT.md](BOOT.md); kernel
 policy and the shell are Blood. Kernel data structures use fixed-size arrays — the
 Blood heap is not usable inside the kernel yet.
 
-Ring 3 is reached with `iretq` (user code `0x1B`, user data `0x23`, TSS `0x28`
-providing `rsp0` for the stack switch on `int 0x80`). The syscall dispatcher accepts
-only saved CS at CPL3 and implements `write` and `exit`. A ring-3 exception kills the
-run (`USERFAULT`, status 139) and returns to the shell; kernel faults panic.
+Ring 3 runs as scheduler slots in per-process address spaces. Each process has its
+own PML4/PDPT/user PD: `PDPT[0]` maps the shared kernel PD supervisor-only, `PDPT[1]`
+maps one 2 MiB physical region at VA `0x40000000` with U/S=1. `sched_pick()` loads the
+process CR3 and sets `TSS.rsp0` to the process's 16 KiB kernel stack, so timer
+interrupts and `int 0x80` switch stacks in hardware. Processes run with `IF=1` and are
+preempted by the PIT timer. Syscalls (`int 0x80`, DPL3 gate): `write`, `exit`,
+`ticks`, `read`, `open`, `close`; a per-slot capability mask (`console=1`,
+`vfs=2`, `ticks=4`) is enforced per call, the dispatcher only accepts CPL3 callers
+and validates user pointers. A ring-3 exception kills the process slot (`USERFAULT`,
+status 139) and switches away; kernel faults still panic.
 
-Honest BLOCKED list: per-process address spaces (the 1 GiB identity map is U/S=1
-everywhere), system calls beyond `write`/`exit`, user-mode preemption (ring 3 runs
-with `IF=0`, not a scheduler task slot), kernel-fault recovery, persistent storage,
-SMP. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining Blood capability
-gaps.
+Honest BLOCKED list: `fork`/`exec` and a program loader, VFS-backed user FDs (`open`
+serves a small compiled-in read-only file table), `syscall`/`sysret`, byte-level
+quotas and page-table reclamation, kernel-fault recovery, persistent storage, SMP,
+in-kernel Blood heap. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining
+Blood capability gaps.

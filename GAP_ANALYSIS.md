@@ -153,48 +153,57 @@ gap stays documented here until a Blood release adds the capability.
 
 ---
 
-## Phase 2 — boot, scheduling and a first ring-3 path through a boundary; what remains blocked
+## Phase 2 — isolated ring-3 processes, preemption and syscalls through a boundary
 
-A real x86-64 kernel now boots in QEMU, runs a Blood serial shell, schedules kernel
-threads preemptively on the PIT timer, serves an in-memory VFS, panics through real
-IDT exception handlers, and enters ring 3 through a TSS stack switch with `int 0x80`
-syscalls (`write`, `exit`); a faulting user program is killed and control returns
-to the shell. It was made possible not by Blood gaining a freestanding target, but by
-a deliberately small boundary outside Blood:
+A real x86-64 kernel boots in QEMU, runs a Blood serial shell, schedules kernel threads
+and ring-3 processes preemptively on the PIT timer, serves an in-memory VFS, panics
+through IDT exception handlers, and runs isolated ring-3 processes in per-process page
+tables with `int 0x80` syscalls (`write`, `exit`, `ticks`, `read`, `open`,
+`close`) and per-process capability masks. A faulting user process is killed, its
+slot marked exited, and the shell keeps running.
 
-- `boot/boot.S`: multiboot header, 1 GiB identity page tables (U/S=1), 32→64-bit long
-  mode, GDT, TLS thread pointer, XSAVE/AVX enable, exception stubs 0-31, timer stub,
-  syscall entry `isr_syscall`, `bloodos_context_switch`, thread trampoline,
-  ring-3 enter/resume helpers, demo user programs.
-- `boot/shim.c`: COM1 serial, QEMU debug-exit, IDT/PIC/PIT, runtime GDT + TSS, panic
-  and user-fault printers, syscall dispatcher, kernel thread table, and the minimal C
-  library surface the Blood runtime expects at link time (`memcpy`, `malloc`,
-  `mmap`, `write`, `_setjmp`, …).
-- `kernel/src/kernel.blood`: the Blood kernel entry (`@export("bloodos_entry")`), the
-  serial shell (help, status, ticks, ps, spawn, kill, ls, vfs, user, fault, echo,
-  panic, halt) and the in-memory VFS (fixed arrays — no heap).
-- Blood 0.0.28 is asked for an x86-64 ELF `--emit staticlib`, which is linked with
-  clang/lld at 1 MiB. `std.Unsafe` is not needed by the kernel logic; the extern
-  service boundary (`Console`) is declared through `ffi: Ffi { symbols: [...] }`.
+Delivered this pass (all in the documented boundary):
+
+- **Per-process address spaces.** `boot/shim.c` builds a PML4 + PDPT + user PD per
+  process from a static pool. The kernel's 1 GiB identity map is mapped supervisor-only
+  at every level (`PDPT[0]` → shared kernel PD, U/S=0); the user's code/data/stack is
+  one 2 MiB physical region (from a static 16 MiB pool, one region per slot) mapped at
+  user VA `0x40000000` with U/S=1. The user "peek" demo reading `0x100000` takes a
+  `#PF` (`cr2=0x100000`), proving kernel memory is unreachable from ring 3. `sched_pick`
+  loads the process CR3 on every switch.
+- **Preemptive ring-3.** Ring 3 runs with `IF=1` and is a normal scheduler slot; each
+  user slot has its own 16 KiB kernel stack installed in `TSS.rsp0` on switch-in, so
+  timer interrupts and `int 0x80` land on the process's own kernel stack. Two spinning
+  ring-3 programs are both preempted and both accumulate timer ticks in `ps`.
+- **Capability/quota model (basic).** Each slot carries a capability bitmask
+  (`console=1`, `vfs=2`, `ticks=4`) checked per syscall; the "nocap" process is
+  denied `open()` while the "file" process (caps 7) succeeds. Fixed quotas: 2 MiB user
+  region per process, 8 process slots, 8 FDs per process, a 64-page page-table pool.
+- **Syscalls.** `1 write(fd, buf, len)`, `2 exit(code)`, `3 ticks()`,
+  `4 read(fd, buf, len)` (fd 0 = console, nonblocking; file FDs via open),
+  `5 open(path, path_len, flags)`, `6 close(fd)`. The dispatcher rejects any call
+  whose saved CS is not CPL3 and validates user pointers against the process's own
+  user region.
+- **Exception recovery.** A ring-3 exception prints `USERFAULT: ring-3 process killed`
+  with vector, error, RIP and CR2 (for #PF), marks the slot exited with status 139 and
+  switches away. Kernel faults still panic and halt.
 
 What is still BLOCKED and what Blood would need:
 
 | Need | Status | What remains blocked |
 |---|---|---|
-| Freestanding target (no libc, no runtime) | Missing — worked around with boundary | every future kernel without the shim |
-| Inline assembly / privileged intrinsics | Missing — IDT/PIC/PIT, stubs, TSS, `iretq` and context switch live in the boundary | user-mode entry and syscalls written wholly in Blood; kernels without the shim |
-| No-allocation runtime mode | Missing — fixed-size arrays used instead | kernel data structures must stay fixed-size; runtime allocator still unusable in-kernel |
-| Raw syscall ABI / interrupt hooks | Partially bridged — `int 0x80` + `write`/`exit` in the boundary | a general syscall table in Blood, `syscall`/`sysret`, file descriptors, `fork`/`exec`/`read` |
-| User-mode preemption / scheduler integration | Missing — ring 3 runs with `IF=0`, not a task slot | preemptive user processes, time-slicing between programs |
-| Protected address spaces (paging per process) | Missing — one identity map with U/S=1 everywhere | isolation from kernel memory, capability/quota enforcement |
-| Exception recovery | Partial — user faults kill the run and return to the shell; kernel faults panic | fault handling inside user tasks, signal-like delivery, demand paging |
+| Freestanding target (no libc, no runtime) | Missing — worked around with boundary | every kernel without the shim |
+| Inline assembly / privileged intrinsics | Missing — IDT/PIC/PIT, TSS, CR3 switching, stubs, context switch all in the boundary | user-mode/scheduler code written wholly in Blood |
+| No-allocation runtime mode | Missing — fixed pools instead | kernel objects must come from static pools; runtime allocator still unusable in-kernel |
+| `syscall`/`sysret` fast path | Blocked/not done — `int 0x80` (DPL3 interrupt gate) stays; `sysret` needs STAR/LSTAR MSR setup and a safe user/kernel GS swap | the fast syscall path |
+| `fork` / `exec` | Blocked — needs cloning a user region + page tables + kernel stack, and an ELF/program loader | multiprocess pipelines, executing files from the VFS |
+| Kernel VFS ↔ user FDs | Disconnected — `open` serves a small static kernel read-only file table (`motd`, `info`); the Blood VFS lives in the shell | user programs reading/writing the VFS |
+| Per-process quotas / memory accounting | Partial — fixed slot/region/FD caps, no byte accounting or reclamation; killed slots leak page-table pages until the pool is exhausted | resource accounting and reclamation |
+| Protected kernel from user | Done (supervisor-only mappings, CR3 per process) | — |
+| User-mode preemption | Done (`IF=1`, timer-driven slot switching) | — |
 | SMP / AP bring-up | Missing — single CPU only | additional cores |
-| Persistent filesystem / block driver (NVMe) | Missing — VFS is volatile memory in the kernel | storage stack |
+| Persistent filesystem / block driver | Missing — VFS is volatile memory; kernel files are compiled in | storage stack |
 
-Worked around today: TLS base setup, AVX-enabling, interrupt/exception entry, the
-runtime GDT/TSS and the ring-3 transition all live in the boot boundary; kernel data
-structures avoid the runtime allocator.
-
-**Next:** user-mode preemption and per-process address spaces need Blood to expose
-low-level paging/register control (or keep growing the boundary), and a general
-syscall table in Blood needs an FFI-safe mechanism for reading the syscall frame.
+**Next:** `fork`/`exec` and VFS-backed FDs would need a program loader and a way to
+expose the Blood VFS to user processes through the boundary; both stay blocked on
+Blood-side memory/paging support or grow the boundary further.

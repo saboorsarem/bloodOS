@@ -16,7 +16,10 @@ extern service Console {
     fn thread_name(i: u64) -> std.ffi.CStr = "bloodos_thread_name"
     fn spawn_worker() -> u64 = "bloodos_spawn_worker"
     fn kill_thread(i: u64) -> u64 = "bloodos_kill_thread"
-    fn run_user(mode: u64) -> u64 = "bloodos_run_user"
+    fn spawn_program(prog: u64) -> u64 = "bloodos_spawn_user"
+    fn thread_kind(i: u64) -> u64 = "bloodos_thread_kind"
+    fn thread_caps(i: u64) -> u64 = "bloodos_thread_caps"
+    fn thread_exit_code(i: u64) -> u64 = "bloodos_thread_exit_code"
 }
 
 fn out(text: str) needs { Console } {
@@ -329,8 +332,8 @@ fn print_help() needs { Console } {
     out("  vfs read P               print file P\n")
     out("  vfs list                 list the in-memory VFS\n")
     out("  echo X                   print X\n")
-    out("  user                     run the ring-3 demo program (write + exit)\n")
-    out("  fault                    run a ring-3 program that faults (#UD)\n")
+    out("  run N                    spawn user program N in its own address space:\n")
+    out("                           0 hello, 1 fault, 2 spin, 3 file, 4 nocap, 5 peek, 6 read0\n")
     out("  panic                    trigger #UD and the panic handler\n")
     out("  halt                     stop the kernel (QEMU exit)\n")
 }
@@ -353,15 +356,22 @@ fn print_status(vfs: Vfs) needs { Console } {
     out_u64(Console.thread_count())
     out("\n")
     out("exceptions:     IDT vectors 0-31 installed; user faults kill the process\n")
-    out("user mode:      ring 3 demo via int 0x80 (write, exit); no address isolation\n")
+    out("user mode:      ring 3 preemptible, per-process page tables, int 0x80\n")
+    out("syscalls:       1 write, 2 exit, 3 ticks, 4 read, 5 open, 6 close\n")
+    out("caps:           console=1, vfs=2, ticks=4 (per-process mask)\n")
     out("vfs:            in-memory, ")
     out_u64(vfs.count)
     out(" / 8 entries, volatile\n")
     out("kernel heap:    bump allocator provided by the boot shim\n")
 }
 
+fn kind_name(k: u64) -> str {
+    if k == 1 { return "user" }
+    "kernel"
+}
+
 fn print_ps() needs { Console } {
-    out("IDX PID STATE TICKS COUNTER NAME\n")
+    out("IDX PID KIND STATE TICKS COUNTER EXIT CAPS NAME\n")
     let n = Console.thread_count()
     let i: u64 = 0
     while i < n {
@@ -369,11 +379,17 @@ fn print_ps() needs { Console } {
         out(" ")
         out_u64(Console.thread_id(i))
         out(" ")
+        out(kind_name(Console.thread_kind(i)))
+        out(" ")
         out(state_name(Console.thread_state(i)))
         out(" ")
         out_u64(Console.thread_ticks(i))
         out(" ")
         out_u64(Console.thread_counter(i))
+        out(" ")
+        out_u64(Console.thread_exit_code(i))
+        out(" ")
+        out_u64(Console.thread_caps(i))
         out(" ")
         let _ = Console.puts(Console.thread_name(i))
         out("\n")
@@ -424,16 +440,20 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console }
         out("echo: ")
         write_buff(tail_buff(line, len, t0.end))
         out("\n")
-    } else if same_token(line, t0, "user") {
-        let code = Console.run_user(0)
-        out("user: program exited with status ")
-        out_u64(code)
-        out("\n")
-    } else if same_token(line, t0, "fault") {
-        let code = Console.run_user(1)
-        out("user: program exited with status ")
-        out_u64(code)
-        out("\n")
+    } else if same_token(line, t0, "run") {
+        let prog = parse_u64(token_buff(line, len, 1))
+        if prog == 999999 || prog > 6 {
+            out("usage: run <0..6>\n")
+        } else {
+            let pid = Console.spawn_program(prog)
+            if pid == 0 {
+                out("run failed: no free process slot or page-table pool exhausted\n")
+            } else {
+                out("spawned user pid ")
+                out_u64(pid)
+                out("\n")
+            }
+        }
     } else if same_token(line, t0, "panic") {
         out("triggering invalid opcode (#UD) -> exception handler\n")
         Console.panic()

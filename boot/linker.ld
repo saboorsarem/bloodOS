@@ -20,6 +20,13 @@ SECTIONS
         *(.rodata*)
     }
 
+    .userblobs : ALIGN(4096)
+    {
+        __userblobs_start = .;
+        *(.userblobs*)
+        __userblobs_end = .;
+    }
+
     .data : ALIGN(4096)
     {
         *(.data*)

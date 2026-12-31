@@ -37,6 +37,19 @@ Phase 0; nothing here is released or tagged until approved.
     killed` with vector/error/RIP and returns to the shell (status 139) instead of
     panicking; `fault` runs a user program whose `ud2` takes that path. Kernel
     faults still panic.
+  - **Isolated, preemptible ring-3 processes:** per-process page tables (PML4/PDPT/user
+    PD from a static pool; kernel identity map supervisor-only, one 2 MiB user region
+    at VA 0x40000000 per slot), CR3 and TSS `rsp0` switched on every context switch,
+    ring 3 running with `IF=1` as a scheduler slot (PIT-preempted).
+  - **Syscalls via `int 0x80`:** `write`, `exit`, `ticks`, `read`, `open`,
+    `close` with per-process file descriptors and pointer validation; return values
+    written into the saved `rax`; non-CPL3 callers rejected.
+  - **Capability/quota model (basic):** per-slot capability mask (console=1, vfs=2,
+    ticks=4) enforced per syscall; fixed slot/region/FD quotas.
+  - **New demos and tests:** `run N` shell command (hello, fault, spin, file, nocap,
+    peek, read0); the QEMU test covers kernel-memory `#PF` isolation (`cr2=0x100000`),
+    two preempted ring-3 spin processes accumulating ticks, capability denial, file
+    open/read/close, and user-fault kill recovery.
   - `docs/BOOT.md` documents the boot path, the boundary and the blocked list.
 
 - **Userspace core modules** with VM tests:

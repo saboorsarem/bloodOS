@@ -20,9 +20,12 @@ stack_bottom:
 stack_top:
 
 .align 4096
+.global pml4_table
 pml4_table:
+.global pdpt_table
 pdpt_table:
     .skip 4096
+.global pd_table
 pd_table:
     .skip 4096
 
@@ -77,7 +80,7 @@ _start:
 1:
     mov %ecx, %eax
     shl $21, %eax
-    or $0x87, %eax                    /* present | writable | user | huge page */
+    or $0x83, %eax                    /* present | writable | huge page (supervisor) */
     mov %eax, (%edi)
     movl $0, 4(%edi)
     add $8, %edi
@@ -86,10 +89,10 @@ _start:
     jne 1b
 
     mov $pdpt_table, %eax
-    or $0x7, %eax                     /* present | writable | user */
+    or $0x3, %eax
     mov %eax, pml4_table
     mov $pd_table, %eax
-    or $0x7, %eax
+    or $0x3, %eax
     mov %eax, pdpt_table
 
     mov $pml4_table, %eax
@@ -336,55 +339,165 @@ isr_syscall:
     add $16, %rsp               /* vector + error code */
     iretq
 
-/* void bloodos_user_enter(struct iret_frame *frame, u64 *save_rsp)
- * Saves the kernel callee-saved context and iretq's into ring 3. The frame is
- * { rip, cs, rflags, rsp, ss }. Control comes back through bloodos_user_resume. */
-.global bloodos_user_enter
-bloodos_user_enter:
-    push %rbx
-    push %rbp
-    push %r12
-    push %r13
-    push %r14
-    push %r15
-    mov %rsp, (%rsi)
-    mov %rdi, %rsp
+/* Scheduled ring-3 launch: context_switch returns here with the prepared iret
+ * frame (rip, cs, rflags, rsp, ss) on the process kernel stack. */
+.global bloodos_user_start
+bloodos_user_start:
     iretq
 
-/* Resume the kernel context parked by bloodos_user_enter (sys_exit / fault). */
-.global bloodos_user_resume
-bloodos_user_resume:
-    mov bloodos_user_kernel_rsp(%rip), %rsp
-    sti
-    pop %r15
-    pop %r14
-    pop %r13
-    pop %r12
-    pop %rbp
-    pop %rbx
-    ret
+/* --- demo ring-3 program blobs, copied into per-process user pages -------- */
 
-/* Demo ring-3 program: write(1, msg, len); exit(0). */
-.global bloodos_user_prog
-bloodos_user_prog:
-    mov $1, %rax                /* SYS_WRITE */
-    mov $1, %rdi                /* fd */
-    lea u_msg(%rip), %rsi
-    mov $u_msg_len, %rdx
+.section .userblobs, "a"
+
+.global bloodos_ublob_hello_start
+.global bloodos_ublob_hello_end
+bloodos_ublob_hello_start:
+    mov $1, %eax                /* write(1, msg, len) */
+    mov $1, %edi
+    lea hello_msg(%rip), %rsi
+    mov $hello_msg_len, %edx
     int $0x80
-    mov $2, %rax                /* SYS_EXIT */
-    xor %rdi, %rdi
+    mov $2, %eax                /* exit(0) */
+    xor %edi, %edi
     int $0x80
 1:  jmp 1b
-u_msg:
+hello_msg:
     .ascii "hello from ring 3\n"
-u_msg_end:
+.set hello_msg_len, . - hello_msg
+bloodos_ublob_hello_end:
 
-/* Demo ring-3 program that faults: invalid opcode. */
-.global bloodos_user_fault_prog
-bloodos_user_fault_prog:
-    xor %rax, %rax
+.global bloodos_ublob_fault_start
+.global bloodos_ublob_fault_end
+bloodos_ublob_fault_start:
+    xor %eax, %eax
     ud2
+1:  jmp 1b
+bloodos_ublob_fault_end:
 
-.section .rodata
-.set u_msg_len, u_msg_end - u_msg
+.global bloodos_ublob_spin_start
+.global bloodos_ublob_spin_end
+bloodos_ublob_spin_start:
+    xor %r8d, %r8d
+spin_loop:
+    add $1, %r8d
+    jmp spin_loop
+bloodos_ublob_spin_end:
+
+.global bloodos_ublob_peek_start
+.global bloodos_ublob_peek_end
+bloodos_ublob_peek_start:
+    mov 0x100000, %rax          /* kernel memory: must fault in ring 3 */
+    mov $2, %eax
+    xor %edi, %edi
+    int $0x80
+1:  jmp 1b
+bloodos_ublob_peek_end:
+
+.global bloodos_ublob_file_start
+.global bloodos_ublob_file_end
+bloodos_ublob_file_start:
+    mov $5, %eax                /* open("motd", 0) */
+    lea file_path(%rip), %rdi
+    mov $4, %esi
+    xor %edx, %edx
+    int $0x80
+    mov %eax, %r12d             /* fd */
+    mov $1, %eax                /* write(1, "file says: ", 11) */
+    mov $1, %edi
+    lea file_pre(%rip), %rsi
+    mov $file_pre_len, %edx
+    int $0x80
+    mov $4, %eax                /* read(fd, buf, 48) */
+    mov %r12d, %edi
+    lea file_buf(%rip), %rsi
+    mov $48, %edx
+    int $0x80
+    mov %eax, %r13d             /* n */
+    mov $1, %eax                /* write(1, buf, n) */
+    mov $1, %edi
+    lea file_buf(%rip), %rsi
+    mov %r13d, %edx
+    int $0x80
+    mov $6, %eax                /* close(fd) */
+    mov %r12d, %edi
+    int $0x80
+    mov $2, %eax                /* exit(0) */
+    xor %edi, %edi
+    int $0x80
+1:  jmp 1b
+file_path:
+    .ascii "motd"
+file_pre:
+    .ascii "file says: "
+.set file_pre_len, . - file_pre
+file_buf:
+    .skip 48
+bloodos_ublob_file_end:
+
+.global bloodos_ublob_nocap_start
+.global bloodos_ublob_nocap_end
+bloodos_ublob_nocap_start:
+    mov $5, %eax                /* open("motd", 0) without CAP_VFS */
+    lea nocap_path(%rip), %rdi
+    mov $4, %esi
+    xor %edx, %edx
+    int $0x80
+    cmp $-1, %rax
+    je 1f
+    mov $1, %eax
+    mov $1, %edi
+    lea nocap_ok(%rip), %rsi
+    mov $nocap_ok_len, %edx
+    int $0x80
+    jmp 2f
+1:  mov $1, %eax
+    mov $1, %edi
+    lea nocap_deny(%rip), %rsi
+    mov $nocap_deny_len, %edx
+    int $0x80
+2:  mov $2, %eax
+    xor %edi, %edi
+    int $0x80
+3:  jmp 3b
+nocap_path:
+    .ascii "motd"
+nocap_ok:
+    .ascii "open allowed\n"
+.set nocap_ok_len, . - nocap_ok
+nocap_deny:
+    .ascii "open denied\n"
+.set nocap_deny_len, . - nocap_deny
+bloodos_ublob_nocap_end:
+
+.global bloodos_ublob_read0_start
+.global bloodos_ublob_read0_end
+bloodos_ublob_read0_start:
+    mov $4, %eax                /* read(0, buf, 16) */
+    xor %edi, %edi
+    lea r0_buf(%rip), %rsi
+    mov $16, %edx
+    int $0x80
+    mov %eax, %r12d
+    cmp $0, %eax
+    jne 1f
+    mov $1, %eax
+    mov $1, %edi
+    lea r0_msg(%rip), %rsi
+    mov $r0_msg_len, %edx
+    int $0x80
+    jmp 2f
+1:  mov $1, %eax
+    mov $1, %edi
+    lea r0_buf(%rip), %rsi
+    mov %r12d, %edx
+    int $0x80
+2:  mov $2, %eax
+    xor %edi, %edi
+    int $0x80
+3:  jmp 3b
+r0_msg:
+    .ascii "user read: no console input (0 bytes)\n"
+.set r0_msg_len, . - r0_msg
+r0_buf:
+    .skip 16
+bloodos_ublob_read0_end:

@@ -112,11 +112,52 @@ static void idt_set_gate(u8 vec, void (*handler)(void)) {
     idt_set_gate_attr(vec, handler, 0x8E); /* present, ring 0, 64-bit interrupt gate */
 }
 
-/* --- ring 3 user mode: GDT/TSS, int 0x80 dispatch, fault kill ----------- */
+/* --- ring 3 user mode: GDT/TSS, per-process address spaces, int 0x80 ----- */
+
+#define SLOT_MAX 8
+#define THREAD_STACK 16384
+#define SCHED_QUANTUM 5
+#define USER_VA_BASE 0x40000000ULL
+#define USER_REGION_SIZE 0x200000ULL
+#define CAP_CONSOLE 1ULL
+#define CAP_VFS 2ULL
+#define CAP_TICKS 4ULL
+#define FD_MAX 8
+
+struct fdentry {
+    u64 kind; /* 0 unused, 1 console out, 2 console in, 3 kernel file */
+    const char *data;
+    u64 len;
+    u64 off;
+    const char *name;
+};
+
+struct thread {
+    u64 rsp;
+    u64 id;
+    volatile u64 ticks;
+    volatile u64 counter;
+    volatile u64 state; /* 0 ready, 1 running, 2 exited */
+    const char *name;
+    u64 kind; /* 0 kernel thread, 1 user process */
+    u64 cr3;
+    u64 kstack_top;
+    u64 caps;
+    volatile u64 exit_code;
+    struct fdentry fds[FD_MAX];
+};
+
+static struct thread threads[SLOT_MAX];
+static u64 nthreads = 0;
+static u64 current_thread = 0;
+static u64 next_thread_id = 1;
+static int sched_enabled = 0;
+static u64 sched_budget = 0;
+static u8 thread_stacks[SLOT_MAX][THREAD_STACK] __attribute__((aligned(16)));
+
+static void sched_pick(void);
 
 static u64 gdt[7];
-static u8 user_kernel_stack[16384] __attribute__((aligned(16)));
-static u8 user_stack[16384] __attribute__((aligned(16)));
 
 struct tss64 {
     u32 reserved0;
@@ -137,14 +178,6 @@ struct gdt_ptr {
     u64 base;
 } __attribute__((packed));
 
-struct iret_frame {
-    u64 rip;
-    u64 cs;
-    u64 rflags;
-    u64 rsp;
-    u64 ss;
-} __attribute__((packed));
-
 struct syscall_frame {
     u64 r15, r14, r13, r12, r11, r10, r9, r8;
     u64 rbp, rdi, rsi, rdx, rcx, rbx, rax;
@@ -152,15 +185,80 @@ struct syscall_frame {
     u64 rip, cs, rflags, rsp, ss;
 };
 
-u64 bloodos_user_kernel_rsp = 0;
-static struct iret_frame user_frame;
-static volatile int user_active = 0;
-static volatile u64 user_status = 0;
+extern u64 pml4_table[512];
+extern u64 pd_table[512];
+static u64 kernel_cr3 = 0;
 
-extern void bloodos_user_enter(struct iret_frame *frame, u64 *save_rsp);
-extern void bloodos_user_resume(void);
-extern void bloodos_user_prog(void);
-extern void bloodos_user_fault_prog(void);
+/* page-table pages for per-process address spaces (3 pages per process) */
+static u8 pt_pool[64 * 4096] __attribute__((aligned(4096)));
+static int pt_used = 0;
+
+static u64 *pt_alloc(void) {
+    if (pt_used >= 64) return 0;
+    u64 *p = (u64 *)&pt_pool[pt_used * 4096];
+    pt_used++;
+    for (int i = 0; i < 512; i++) p[i] = 0;
+    return p;
+}
+
+/* one 2 MiB physical region per slot, mapped at USER_VA_BASE in that process */
+static u8 user_pool[SLOT_MAX * USER_REGION_SIZE] __attribute__((aligned(USER_REGION_SIZE)));
+static u8 proc_kstack[SLOT_MAX][THREAD_STACK] __attribute__((aligned(16)));
+
+static inline void load_cr3(u64 cr3) {
+    __asm__ volatile("mov %0, %%cr3" : : "r"(cr3) : "memory");
+}
+
+/* demo ring-3 blobs (assembled in boot.S, copied into user pages) */
+extern u8 bloodos_ublob_hello_start[], bloodos_ublob_hello_end[];
+extern u8 bloodos_ublob_fault_start[], bloodos_ublob_fault_end[];
+extern u8 bloodos_ublob_spin_start[], bloodos_ublob_spin_end[];
+extern u8 bloodos_ublob_peek_start[], bloodos_ublob_peek_end[];
+extern u8 bloodos_ublob_file_start[], bloodos_ublob_file_end[];
+extern u8 bloodos_ublob_nocap_start[], bloodos_ublob_nocap_end[];
+extern u8 bloodos_ublob_read0_start[], bloodos_ublob_read0_end[];
+
+struct ublob {
+    const char *name;
+    const u8 *start;
+    const u8 *end;
+    u64 caps;
+};
+
+static const struct ublob ublobs[] = {
+    { "hello", bloodos_ublob_hello_start, bloodos_ublob_hello_end, CAP_CONSOLE | CAP_TICKS },
+    { "fault", bloodos_ublob_fault_start, bloodos_ublob_fault_end, CAP_CONSOLE },
+    { "spin", bloodos_ublob_spin_start, bloodos_ublob_spin_end, CAP_CONSOLE | CAP_TICKS },
+    { "file", bloodos_ublob_file_start, bloodos_ublob_file_end, CAP_CONSOLE | CAP_VFS | CAP_TICKS },
+    { "nocap", bloodos_ublob_nocap_start, bloodos_ublob_nocap_end, CAP_CONSOLE },
+    { "peek", bloodos_ublob_peek_start, bloodos_ublob_peek_end, CAP_CONSOLE },
+    { "read0", bloodos_ublob_read0_start, bloodos_ublob_read0_end, CAP_CONSOLE },
+};
+
+#define UBLOB_COUNT (sizeof(ublobs) / sizeof(ublobs[0]))
+
+/* small kernel-owned read-only files exposed through open()/read()/close() */
+static const char kfile_motd[] = "bloodOS says hi from a kernel file\n";
+static const char kfile_info[] = "bloodOS 0.1.0 kernel file\n";
+
+struct kfile {
+    const char *name;
+    u64 name_len;
+    const char *data;
+    u64 len;
+};
+
+static const struct kfile kfiles[] = {
+    { "motd", 4, kfile_motd, sizeof(kfile_motd) - 1 },
+    { "info", 4, kfile_info, sizeof(kfile_info) - 1 },
+};
+
+static int user_ptr_ok(u64 p, u64 len) {
+    u64 end = USER_VA_BASE + USER_REGION_SIZE;
+    if (p < USER_VA_BASE || p > end) return 0;
+    if (len > end - p) return 0;
+    return 1;
+}
 
 static void user_init(void) {
     static const u64 kcode = 0x00AF9A000000FFFFULL;
@@ -176,7 +274,7 @@ static void user_init(void) {
     u64 base = (u64)&tss;
     gdt[5] = (u64)103 | ((base & 0xFFFFFFULL) << 16) | (0x89ULL << 40) | (((base >> 24) & 0xFFULL) << 56);
     gdt[6] = base >> 32;
-    tss.rsp0 = (u64)&user_kernel_stack[16384];
+    tss.rsp0 = (u64)&proc_kstack[0][THREAD_STACK];
     tss.iomap_base = (u16)sizeof(tss);
     struct gdt_ptr gp;
     gp.limit = (u16)(sizeof(gdt) - 1);
@@ -184,34 +282,6 @@ static void user_init(void) {
     __asm__ volatile("lgdt %0" : : "m"(gp));
     u16 sel = 0x28;
     __asm__ volatile("ltr %0" : : "r"(sel));
-}
-
-u64 bloodos_syscall_handler(struct syscall_frame *f) {
-    if ((f->cs & 3) != 3) return (u64)-1; /* syscalls are only accepted from ring 3 */
-    switch (f->rax) {
-    case 1: /* write(fd, buf, len) */
-        if (f->rsi >= 0x40000000ULL || f->rdx > 4096) return (u64)-1;
-        return bloodos_serial_write((const u8 *)f->rsi, f->rdx);
-    case 2: /* exit(code) */
-        user_status = f->rdi & 0xFF;
-        user_active = 0;
-        bloodos_user_resume();
-        return 0;
-    default:
-        return (u64)-1;
-    }
-}
-
-u64 bloodos_run_user(u64 mode) {
-    user_frame.rip = mode ? (u64)bloodos_user_fault_prog : (u64)bloodos_user_prog;
-    user_frame.cs = 0x1B;
-    user_frame.rflags = 0x2; /* IF=0: ring 3 is not preempted yet */
-    user_frame.rsp = ((u64)&user_stack[16384] - 16) & ~0xFULL;
-    user_frame.ss = 0x23;
-    user_status = 0;
-    user_active = 1;
-    bloodos_user_enter(&user_frame, &bloodos_user_kernel_rsp);
-    return user_status;
 }
 
 /* --- CPU exception panic + kernel threads (hardware boundary) ------------- */
@@ -241,7 +311,7 @@ void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
     u64 cr2 = 0;
     if (vector == 14) __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
     outb(0x20, 0x20);
-    if ((cs & 3) == 3 && user_active) {
+    if ((cs & 3) == 3) {
         bloodos_serial_puts("USERFAULT: ring-3 process killed");
         bloodos_serial_puts("\n");
         bloodos_serial_puts("  vector: ");
@@ -261,11 +331,13 @@ void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
             serial_put_hex(cr2);
             bloodos_serial_puts("\n");
         }
-        bloodos_serial_puts("  action: returning to kernel shell");
+        bloodos_serial_puts("  action: slot marked exited with status 139");
         bloodos_serial_puts("\n");
-        user_status = 139;
-        user_active = 0;
-        bloodos_user_resume();
+        struct thread *t = &threads[current_thread];
+        t->exit_code = 139;
+        t->state = 2;
+        sched_pick();
+        for (;;) __asm__ volatile("hlt");
     }
     const char *nl = "\n";
     bloodos_serial_puts("PANIC: unhandled CPU exception");
@@ -297,29 +369,20 @@ void bloodos_panic_trigger(void) {
     for (;;) __asm__ volatile("hlt");
 }
 
-#define THREAD_MAX 6
-#define THREAD_STACK 16384
-#define SCHED_QUANTUM 5
-
-struct thread {
-    u64 rsp;
-    u64 id;
-    volatile u64 ticks;
-    volatile u64 counter;
-    volatile u64 state; /* 0 ready, 1 running, 2 exited */
-    const char *name;
-};
-
-static struct thread threads[THREAD_MAX];
-static u64 nthreads = 0;
-static u64 current_thread = 0;
-static u64 next_thread_id = 1;
-static int sched_enabled = 0;
-static u64 sched_budget = 0;
-static u8 thread_stacks[THREAD_MAX][THREAD_STACK] __attribute__((aligned(16)));
-
 extern void bloodos_context_switch(u64 *save_rsp, u64 new_rsp);
 extern void bloodos_thread_trampoline(void);
+extern void bloodos_user_start(void);
+
+static void mem_zero(void *p, usize n) {
+    u8 *d = (u8 *)p;
+    for (usize i = 0; i < n; i++) d[i] = 0;
+}
+
+static void mem_copy(void *dst, const void *src, usize n) {
+    u8 *d = (u8 *)dst;
+    const u8 *s = (const u8 *)src;
+    for (usize i = 0; i < n; i++) d[i] = s[i];
+}
 
 void bloodos_thread_entry(u64 idx) {
     struct thread *t = &threads[idx];
@@ -341,32 +404,137 @@ static void sched_pick(void) {
     if (threads[prev].state == 1) threads[prev].state = 0;
     threads[cand].state = 1;
     current_thread = cand;
+    if (threads[cand].kind == 1) {
+        tss.rsp0 = threads[cand].kstack_top;
+        load_cr3(threads[cand].cr3);
+    } else {
+        load_cr3(kernel_cr3);
+    }
     bloodos_context_switch(&threads[prev].rsp, threads[cand].rsp);
 }
 
 static void threads_init(void) {
+    kernel_cr3 = (u64)&pml4_table[0];
+    mem_zero(&threads[0], sizeof(threads[0]));
     threads[0].id = 1;
     threads[0].name = "shell";
     threads[0].state = 1;
+    threads[0].kind = 0;
+    threads[0].cr3 = kernel_cr3;
     nthreads = 1;
     current_thread = 0;
     next_thread_id = 2;
     sched_enabled = 1;
 }
 
+static u64 syscall_dispatch(struct syscall_frame *f);
+
+void bloodos_syscall_handler(struct syscall_frame *f) {
+    f->rax = syscall_dispatch(f); /* the stub pops this rax back into the user context */
+}
+
+static u64 syscall_dispatch(struct syscall_frame *f) {
+    if ((f->cs & 3) != 3) return (u64)-1; /* syscalls are only accepted from ring 3 */
+    struct thread *t = &threads[current_thread];
+    switch (f->rax) {
+    case 1: { /* write(fd, buf, len) */
+        u64 fd = f->rdi;
+        if (fd != 1 && fd != 2) return (u64)-1;
+        if ((t->caps & CAP_CONSOLE) == 0) return (u64)-1;
+        if (f->rdx > 4096) return (u64)-1;
+        if (!user_ptr_ok(f->rsi, f->rdx)) return (u64)-1;
+        return bloodos_serial_write((const u8 *)f->rsi, f->rdx);
+    }
+    case 2: { /* exit(code) */
+        t->exit_code = f->rdi & 0xFF;
+        t->state = 2;
+        sched_pick();
+        for (;;) __asm__ volatile("hlt");
+        return 0;
+    }
+    case 3: { /* ticks() */
+        if ((t->caps & CAP_TICKS) == 0) return (u64)-1;
+        return timer_ticks;
+    }
+    case 4: { /* read(fd, buf, len) */
+        if (!user_ptr_ok(f->rsi, f->rdx)) return (u64)-1;
+        u64 fd = f->rdi;
+        if (fd == 0) {
+            if ((t->caps & CAP_CONSOLE) == 0) return (u64)-1;
+            u64 n = 0;
+            while (n < f->rdx) {
+                i64 c = bloodos_serial_getc();
+                if (c < 0) break;
+                ((u8 *)f->rsi)[n++] = (u8)c;
+            }
+            return n;
+        }
+        if (fd >= FD_MAX) return (u64)-1;
+        struct fdentry *e = &t->fds[fd];
+        if (e->kind != 3) return (u64)-1;
+        u64 avail = e->len - e->off;
+        u64 n = f->rdx < avail ? f->rdx : avail;
+        for (u64 i = 0; i < n; i++) ((u8 *)f->rsi)[i] = (u8)e->data[e->off + i];
+        e->off += n;
+        return n;
+    }
+    case 5: { /* open(path, path_len, flags) */
+        if ((t->caps & CAP_VFS) == 0) return (u64)-1;
+        u64 plen = f->rsi;
+        if (plen == 0 || plen > 16) return (u64)-1;
+        if (!user_ptr_ok(f->rdi, plen)) return (u64)-1;
+        const char *p = (const char *)f->rdi;
+        for (u64 k = 0; k < sizeof(kfiles) / sizeof(kfiles[0]); k++) {
+            if (kfiles[k].name_len != plen) continue;
+            int match = 1;
+            for (u64 j = 0; j < plen; j++)
+                if (kfiles[k].name[j] != p[j]) { match = 0; break; }
+            if (!match) continue;
+            for (u64 fd = 3; fd < FD_MAX; fd++) {
+                if (t->fds[fd].kind == 0) {
+                    t->fds[fd].kind = 3;
+                    t->fds[fd].data = kfiles[k].data;
+                    t->fds[fd].len = kfiles[k].len;
+                    t->fds[fd].off = 0;
+                    t->fds[fd].name = kfiles[k].name;
+                    return fd;
+                }
+            }
+            return (u64)-1;
+        }
+        return (u64)-1;
+    }
+    case 6: { /* close(fd) */
+        u64 fd = f->rdi;
+        if (fd < 3 || fd >= FD_MAX) return (u64)-1;
+        if (t->fds[fd].kind != 3) return (u64)-1;
+        t->fds[fd].kind = 0;
+        return 0;
+    }
+    default:
+        return (u64)-1;
+    }
+}
+
 u64 bloodos_spawn_worker(void) {
     __asm__ volatile("cli");
-    if (nthreads >= THREAD_MAX) {
+    u64 idx = SLOT_MAX;
+    for (u64 i = 1; i < SLOT_MAX; i++) {
+        if (i >= nthreads) { idx = i; break; }
+        if (threads[i].state == 2) { idx = i; break; }
+    }
+    if (idx == SLOT_MAX) {
         __asm__ volatile("sti");
         return 0;
     }
-    u64 idx = nthreads++;
+    if (idx >= nthreads) nthreads = idx + 1;
     struct thread *t = &threads[idx];
+    mem_zero(t, sizeof(*t));
     t->id = next_thread_id++;
-    t->ticks = 0;
-    t->counter = 0;
     t->state = 0;
     t->name = "worker";
+    t->kind = 0;
+    t->cr3 = kernel_cr3;
     u64 *sp = (u64 *)&thread_stacks[idx][THREAD_STACK];
     *--sp = (u64)bloodos_thread_trampoline;
     *--sp = 0;         /* rbx */
@@ -375,6 +543,63 @@ u64 bloodos_spawn_worker(void) {
     *--sp = 0;         /* r13 */
     *--sp = 0;         /* r14 */
     *--sp = 0;         /* r15 */
+    t->rsp = (u64)sp;
+    __asm__ volatile("sti");
+    return t->id;
+}
+
+u64 bloodos_spawn_user(u64 prog) {
+    if (prog >= UBLOB_COUNT) return 0;
+    __asm__ volatile("cli");
+    u64 idx = SLOT_MAX;
+    for (u64 i = 1; i < SLOT_MAX; i++) {
+        if (i >= nthreads) { idx = i; break; }
+        if (threads[i].state == 2) { idx = i; break; }
+    }
+    if (idx == SLOT_MAX) {
+        __asm__ volatile("sti");
+        return 0;
+    }
+    u64 *pml4 = pt_alloc();
+    u64 *pdpt = pt_alloc();
+    u64 *upd = pt_alloc();
+    if (!pml4 || !pdpt || !upd) {
+        __asm__ volatile("sti");
+        return 0;
+    }
+    u64 region = (u64)&user_pool[idx * USER_REGION_SIZE];
+    mem_zero((void *)region, USER_REGION_SIZE);
+    mem_copy((void *)region, ublobs[prog].start, (u64)(ublobs[prog].end - ublobs[prog].start));
+    pml4[0] = (u64)pdpt | 0x7;   /* user bit so the user region below is reachable */
+    pdpt[0] = (u64)pd_table | 0x3; /* kernel identity map: supervisor only */
+    pdpt[1] = (u64)upd | 0x7;      /* user region at 1 GiB */
+    upd[0] = region | 0x87;        /* 2 MiB user page: present|rw|user|ps */
+    if (idx >= nthreads) nthreads = idx + 1;
+    struct thread *t = &threads[idx];
+    mem_zero(t, sizeof(*t));
+    t->id = next_thread_id++;
+    t->state = 0;
+    t->name = ublobs[prog].name;
+    t->kind = 1;
+    t->cr3 = (u64)pml4;
+    t->caps = ublobs[prog].caps;
+    t->kstack_top = (u64)&proc_kstack[idx][THREAD_STACK];
+    t->fds[0].kind = 2; /* stdin */
+    t->fds[1].kind = 1; /* stdout */
+    t->fds[2].kind = 1; /* stderr */
+    u64 *sp = (u64 *)t->kstack_top;
+    *--sp = 0x23;                                  /* ss */
+    *--sp = USER_VA_BASE + USER_REGION_SIZE - 16;  /* user rsp */
+    *--sp = 0x202;                                 /* rflags: IF=1, preemptible */
+    *--sp = 0x1B;                                  /* cs: ring 3 */
+    *--sp = USER_VA_BASE;                          /* user rip */
+    *--sp = (u64)bloodos_user_start;               /* ret target after switch */
+    *--sp = 0; /* rbx */
+    *--sp = 0; /* rbp */
+    *--sp = 0; /* r12 */
+    *--sp = 0; /* r13 */
+    *--sp = 0; /* r14 */
+    *--sp = 0; /* r15 */
     t->rsp = (u64)sp;
     __asm__ volatile("sti");
     return t->id;
@@ -398,6 +623,9 @@ u64 bloodos_thread_state(u64 idx) { return idx < nthreads ? threads[idx].state :
 u64 bloodos_thread_ticks(u64 idx) { return idx < nthreads ? threads[idx].ticks : 0; }
 u64 bloodos_thread_counter(u64 idx) { return idx < nthreads ? threads[idx].counter : 0; }
 u64 bloodos_thread_name(u64 idx) { return idx < nthreads ? (u64)threads[idx].name : (u64)"none"; }
+u64 bloodos_thread_kind(u64 idx) { return idx < nthreads ? threads[idx].kind : 0; }
+u64 bloodos_thread_caps(u64 idx) { return idx < nthreads ? threads[idx].caps : 0; }
+u64 bloodos_thread_exit_code(u64 idx) { return idx < nthreads ? threads[idx].exit_code : 0; }
 
 void bloodos_timer_isr(void) {
     timer_ticks++;

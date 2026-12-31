@@ -148,9 +148,12 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 - IDT vectors 0-31 installed: on any CPU exception the kernel prints the vector,
   its name, the error code, RIP (and CR2 for #PF) and halts; the shell's `panic`
   command triggers #UD as the test path.
-- First ring-3 user mode: GDT user segments + TSS, `iretq` into CPL3, DPL3
-  `int 0x80` syscall gate dispatching `write` and `exit`, and user-fault recovery
-  that kills the run and returns to the shell instead of panicking.
+- Isolated, preemptible ring-3 processes: per-process page tables (kernel mapped
+  supervisor-only, one 2 MiB user region per process at VA 0x40000000), CR3 and
+  `TSS.rsp0` switched per slot, `IF=1` user processes preempted by the PIT timer, and
+  a per-process capability mask (console, vfs, ticks).
+- Syscalls via `int 0x80`: `write`, `exit`, `ticks`, `read`, `open`, `close`
+  with per-process FDs; user faults kill the process slot and the shell keeps running.
 - Shell commands: `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
 - Kernel-resident process table (6 thread slots) and an in-memory VFS (8 entries,
@@ -161,9 +164,9 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   code 35.
 
 **Not yet delivered (still BLOCKED / static):**
-- Per-process address spaces and isolation (the identity map is U/S=1 everywhere).
+- `fork`/`exec` and a program loader; VFS-backed user FDs (open serves a small compiled-in read-only file table).
 - Per-process address spaces, capability/quota enforcement.
-- User-mode preemption and a general syscall table (ring 3 runs with IF=0; only write/exit exist); kernel faults still panic.
+- `syscall`/`sysret` fast path; byte-level quotas and page-table reclamation; kernel faults still panic.
 - Persistent filesystem and block driver (NVMe/ATA).
 - SMP bring-up.
 
