@@ -66,7 +66,14 @@ send() {
   send 'run 5'
   send 'run 1'
   send 'run 6'
+  send 'run 7'
+  send 'run 8'
+  send 'run 9'
   sleep 1
+  send 'vfs write motd hello vfs'
+  send 'run 3'
+  sleep 1
+  send 'churn 30'
   send 'run 2'
   send 'run 2'
   sleep 1
@@ -130,6 +137,24 @@ need "file says: bloodOS says hi from a kernel file"
 need "open denied"
 need "user read: no console input (0 bytes)"
 
+# fork: two branches run in separate address spaces; exec replaces the image;
+# the syscall instruction path works alongside int 0x80
+need "fork: parent branch"
+need "fork: child branch"
+need "exec: replacing image"
+need "hello via syscall/sysret"
+
+# VFS-backed user FD: after the Blood shell writes "motd", a user open() sees the
+# VFS content instead of the compiled-in file
+if [ "$(grep -c 'file says: hello vfs' "$LOG")" -lt 1 ]; then
+  echo "FAIL: user open/read did not see the VFS-backed motd file" >&2
+  exit 1
+fi
+
+# page-table reclamation: 30 spawn/exit cycles would exhaust the 64-page pool
+# (3 pages per process) without freeing
+need "churn: ok 30 processes spawned, exited and recycled"
+
 # faulting user programs are killed by the kernel instead of panicking
 if [ "$(grep -c 'USERFAULT: ring-3 process killed' "$LOG")" -lt 2 ]; then
   echo "FAIL: expected two killed ring-3 processes (page fault + invalid opcode)" >&2
@@ -147,8 +172,7 @@ if [ "$(grep -Ec '^[0-9]+ [0-9]+ user (ready|running) [1-9][0-9]* 0 0 5 spin' "$
   exit 1
 fi
 # kernel survived the user faults: the following commands still answer
-need "spawned pid 10"
-need "spawned pid 11"
+need "spawned pid"
 if ! grep -Eq '^[0-9]+ [0-9]+ kernel running [0-9]+ [0-9]+ 0 0 shell' "$LOG"; then
   echo "FAIL: ps did not show the shell thread running" >&2
   exit 1

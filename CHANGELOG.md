@@ -50,6 +50,18 @@ Phase 0; nothing here is released or tagged until approved.
     peek, read0); the QEMU test covers kernel-memory `#PF` isolation (`cr2=0x100000`),
     two preempted ring-3 spin processes accumulating ticks, capability denial, file
     open/read/close, and user-fault kill recovery.
+  - **fork / exec / loader:** `fork` clones the caller's 2 MiB region, page tables,
+    kernel stack, FDs and capabilities into a free slot (child resumes with `rax=0`);
+    `exec` replaces the image with a built-in program blob; `run 7`/`run 8` test both.
+  - **VFS-backed user FDs:** the Blood shell publishes `vfs write` files through
+    `bloodos_vfs_publish`; user `open()` sees the published VFS file before the
+    built-in `motd`/`info` table.
+  - **Page-table reclamation:** `pt_owner` tracks page ownership and `pt_free_slot`
+    returns a slot's three pages on exit/fault/kill; `churn 30` proves 30 spawn/exit
+    cycles fit a 64-page pool.
+  - **`syscall`/`sysret`:** EFER.SCE/STAR/LSTAR/SFMASK setup, reordered GDT
+    (CS=0x23, SS=0x1B), entry stub switching to the process kernel stack; `run 9`
+    prints `hello via syscall/sysret`. `int 0x80` still works.
   - `docs/BOOT.md` documents the boot path, the boundary and the blocked list.
 
 - **Userspace core modules** with VM tests:

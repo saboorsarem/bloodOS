@@ -20,6 +20,8 @@ extern service Console {
     fn thread_kind(i: u64) -> u64 = "bloodos_thread_kind"
     fn thread_caps(i: u64) -> u64 = "bloodos_thread_caps"
     fn thread_exit_code(i: u64) -> u64 = "bloodos_thread_exit_code"
+    fn publish(name: [u8], data: [u8]) -> u64 = "bloodos_vfs_publish"
+    fn wait_pid(pid: u64) -> u64 = "bloodos_wait_pid"
 }
 
 fn out(text: str) needs { Console } {
@@ -112,6 +114,10 @@ fn same_token(line: [u8; 96], sp: Span, word: str) -> bool {
 
 fn write_buff(b: Buff) needs { Console } {
     let _ = Console.write(b.data[0..b.len])
+}
+
+fn publish_buff(name: Buff, data: Buff) needs { Console } {
+    let _ = Console.publish(name.data[0..name.len], data.data[0..data.len])
 }
 
 fn parse_u64(b: Buff) -> u64 {
@@ -228,6 +234,7 @@ fn vfs_write(mut vfs: Vfs, line: [u8; 96], len: u64, name: Buff, payload: Buff) 
             j += 1
         }
         vfs.count += 1
+        publish_buff(name, payload)
         out("vfs: wrote ")
         out_u64(payload.len)
         out(" byte(s) to ")
@@ -248,6 +255,7 @@ fn vfs_write(mut vfs: Vfs, line: [u8; 96], len: u64, name: Buff, payload: Buff) 
         j += 1
     }
     let _ = line
+    publish_buff(name, payload)
     out("vfs: wrote ")
     out_u64(payload.len)
     out(" byte(s) to ")
@@ -333,7 +341,9 @@ fn print_help() needs { Console } {
     out("  vfs list                 list the in-memory VFS\n")
     out("  echo X                   print X\n")
     out("  run N                    spawn user program N in its own address space:\n")
-    out("                           0 hello, 1 fault, 2 spin, 3 file, 4 nocap, 5 peek, 6 read0\n")
+    out("                           0 hello, 1 fault, 2 spin, 3 file, 4 nocap, 5 peek,\n")
+    out("                           6 read0, 7 fork, 8 exec, 9 syscall/sysret\n")
+    out("  churn N                  spawn+reap N processes (page-table reclamation test)\n")
     out("  panic                    trigger #UD and the panic handler\n")
     out("  halt                     stop the kernel (QEMU exit)\n")
 }
@@ -357,7 +367,8 @@ fn print_status(vfs: Vfs) needs { Console } {
     out("\n")
     out("exceptions:     IDT vectors 0-31 installed; user faults kill the process\n")
     out("user mode:      ring 3 preemptible, per-process page tables, int 0x80\n")
-    out("syscalls:       1 write, 2 exit, 3 ticks, 4 read, 5 open, 6 close\n")
+    out("syscalls:       1 write, 2 exit, 3 ticks, 4 read, 5 open, 6 close,\n")
+    out("               7 fork, 8 exec, 9 yield (int 0x80 and syscall/sysret)\n")
     out("caps:           console=1, vfs=2, ticks=4 (per-process mask)\n")
     out("vfs:            in-memory, ")
     out_u64(vfs.count)
@@ -442,8 +453,8 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console }
         out("\n")
     } else if same_token(line, t0, "run") {
         let prog = parse_u64(token_buff(line, len, 1))
-        if prog == 999999 || prog > 6 {
-            out("usage: run <0..6>\n")
+        if prog == 999999 || prog > 9 {
+            out("usage: run <0..9>\n")
         } else {
             let pid = Console.spawn_program(prog)
             if pid == 0 {
@@ -452,6 +463,35 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console }
                 out("spawned user pid ")
                 out_u64(pid)
                 out("\n")
+            }
+        }
+    } else if same_token(line, t0, "churn") {
+        let n = parse_u64(token_buff(line, len, 1))
+        if n == 999999 || n == 0 || n > 64 {
+            out("usage: churn <1..64>\n")
+        } else {
+            let ok = true
+            let i: u64 = 0
+            while i < n && ok {
+                let pid = Console.spawn_program(0)
+                if pid == 0 {
+                    out("churn: spawn failed after ")
+                    out_u64(i)
+                    out(" processes\n")
+                    ok = false
+                } else if Console.wait_pid(pid) == 0 {
+                    out("churn: wait timeout at process ")
+                    out_u64(i)
+                    out("\n")
+                    ok = false
+                } else {
+                    i += 1
+                }
+            }
+            if ok {
+                out("churn: ok ")
+                out_u64(n)
+                out(" processes spawned, exited and recycled\n")
             }
         }
     } else if same_token(line, t0, "panic") {

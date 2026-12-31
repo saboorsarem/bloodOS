@@ -1,15 +1,18 @@
 # BOOT — how the bloodOS kernel boots
 
 This is the Phase 3 multiprocessing kernel image with isolated, preemptible ring-3
-processes and a syscall surface. It is real: the kernel builds from Blood 0.0.28 sources
+processes, fork/exec, VFS-backed user file descriptors and both `int 0x80` and
+`syscall`/`sysret` syscall entries. It is real: the kernel builds from Blood 0.0.28 sources
 plus a minimal assembly/C hardware boundary, boots under QEMU x86-64, prints
 `Hello from bloodOS!` on the serial console, runs a preemptive round-robin scheduler
 over kernel threads and ring-3 processes, gives each process its own page tables with
 supervisor-only kernel mappings, serves an in-memory VFS from the shell, dispatches
-`int 0x80` syscalls (`write`, `exit`, `ticks`, `read`, `open`, `close`) with
-per-process capability masks, kills faulting user programs instead of panicking, and
-panics through real IDT exception handlers for kernel faults. Nothing in this document
-is a simulation unless it says so.
+`int 0x80` / `syscall` syscalls (`write`, `exit`, `ticks`, `read`, `open`, `close`,
+`fork`, `exec`, `yield`) with per-process capability masks, opens files from the
+Blood-owned VFS and the built-in file table, recycles page-table pages when processes
+exit, kills faulting user programs instead of panicking, and panics through real IDT
+exception handlers for kernel faults. Nothing in this document is a simulation unless
+it says so.
 
 ## What is real today
 
@@ -109,9 +112,37 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   prints `USERFAULT: ring-3 process killed` with vector/name, error code, RIP (and
   CR2 for #PF), marks the slot exited with status 139 and schedules another thread;
   the shell keeps running. Kernel faults still panic and halt.
+- **fork / exec / loader.** `fork()` (syscall 7) clones the caller's 2 MiB user region
+  into a fresh slot with its own page tables and kernel stack, copies the FDs and
+  cap mask, and synthesises a child context that resumes after the `int 0x80` with
+  `rax=0` (the parent gets the child's pid); a `bloodos_user_start_fork` trampoline
+  zeroes `rax` before `iretq`. `exec(name, len)` (syscall 8) replaces the caller's
+  image with a built-in program blob (copied into the same user region) and rewrites
+  the saved user context to its entry point. Program images are the built-in blobs
+  (`hello`, `fault`, `spin`, `file`, `nocap`, `peek`, `read0`, `fork`,
+  `exec`, `sysq`); there is no ELF loader and the VFS entries are too small to hold
+  binaries.
+- **VFS-backed user FDs.** When the Blood shell writes a VFS file it publishes the
+  name and data into the boundary's hosted-file table (`bloodos_vfs_publish`, 16
+  files × 64 bytes); user `open()` searches hosted files first, then the built-in
+  `motd`/`info` table. The QEMU test writes `motd` from the shell and a user
+  program reads back `hello vfs`.
+- **Page-table reclamation.** `pt_owner[64]` records which slot owns each 4 KiB
+  page-table page; `pt_free_slot` returns a slot's three pages to the pool on exit,
+  fault, `kill` and slot reuse. The `churn N` shell command spawns and reaps N
+  processes (`wait_pid` yields until the slot exits); 30 cycles would exhaust the
+  64-page pool without freeing.
+- **`syscall` / `sysret`.** `EFER.SCE` is set, `STAR` = kernel CS 0x08 / user base
+  0x10, `LSTAR` = `bloodos_syscall_entry`, `SFMASK` clears IF and DF. The GDT was
+  reordered so `sysret` loads CS=0x23 (user code, GDT index 4) and SS=0x1B (user
+  data, index 3). The entry stub parks the user RSP, switches to the process's
+  kernel stack, builds the same frame the `int 0x80` stub builds, calls the
+  dispatcher and returns with `sysretq` (so `exec`/`fork` frame rewrites work for
+  both paths). `int 0x80` remains available; the `sysq` demo uses `syscall`.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
-  4 nocap, 5 peek, 6 read0), `echo`, `panic`, `halt`.
+  4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret), `churn N`, `echo`,
+  `panic`, `halt`.
 
 ## Why there is assembly and C at all
 
@@ -148,26 +179,30 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 `scripts/run-qemu.sh` types a scripted session one character at a time (the UART FIFO
 is 16 bytes): `help`, `status`, `ticks` ×2, `run 0`, `run 3`, `run 4`,
-`run 5`, `run 1`, `run 6`, `run 2` ×2, `ps`, `kill 1`, `ps`, `spawn` ×2,
-`ps`, `vfs mkdir`, `vfs write`, `vfs read`, `vfs list`, `ls`, `ps`,
-`kill 1`, `ps`, `ticks`, `panic`. It asserts the ring-3 `hello`, the
-`open/read/write/close` file round-trip, `open denied` for the capability-less
-process, two `USERFAULT` kills (a `#PF` at `cr2=0x100000` from the isolation probe
-and a `#UD`), two ring-3 spin processes both accumulating timer ticks (preemption),
-worker threads with counters, `kill`, the VFS round-trip, and the `#UD` panic; it
-requires QEMU exit code 35 (the panic path).
+`run 5`, `run 1`, `run 6`, `run 7` (fork), `run 8` (exec), `run 9`
+(syscall/sysret), `vfs write motd hello vfs`, `run 3` (VFS-backed FD), `churn 30`
+(page-table reclamation), `run 2` ×2, `ps`, `kill 1`, `ps`, `spawn` ×2, `ps`,
+`vfs mkdir`, `vfs write`, `vfs read`, `vfs list`, `ls`, `ps`, `kill 1`,
+`ps`, `ticks`, `panic`. It asserts the ring-3 `hello`, fork parent+child
+branches, exec replacing the image, `hello via syscall/sysret`, the VFS-backed
+`file says: hello vfs`, `churn: ok 30`, `open denied`, two `USERFAULT` kills (a
+`#PF` at `cr2=0x100000` and a `#UD`), two ring-3 spin processes with ticks,
+workers, `kill`, the VFS round-trip, and the `#UD` panic; it requires QEMU exit code
+35 (the panic path).
 
 ## What is NOT real yet (honest BLOCKED list)
 
-- **`fork`/`exec`**: blocked — cloning a user region, its page tables and kernel
-  stack, plus a program loader, is not implemented. No multiprocess pipelines or
-  running programs from the VFS.
-- **Kernel VFS ↔ user FDs**: `open` serves a small compiled-in read-only file table
-  (`motd`, `info`); the Blood shell's VFS is not exposed to user processes.
-- **`syscall`/`sysret` fast path**: blocked/not chosen — `int 0x80` stays; a
-  `sysret` path needs STAR/LSTAR MSR setup and a safe user/kernel GS swap.
-- **Quotas / reclamation**: fixed slot, region and FD caps only; no byte accounting,
-  and killed slots leak their page-table pages until the 64-page pool is exhausted.
+- **Loader gaps**: `exec` only loads the built-in program blobs; no ELF loader, no
+  arbitrary binary from the VFS (entries hold at most 24 bytes of data), no argv/env,
+  and `fork` copies the whole 2 MiB region (no copy-on-write).
+- **VFS bridge limits**: user FDs see files the Blood shell published
+  (`bloodos_vfs_publish`, 16 files × 64 bytes); there is no write syscall for files,
+  no directory listing from user mode, no unlink, and no `wait` syscall (the shell
+  uses the kernel `wait_pid` helper instead).
+- **Quotas**: fixed slot, region and FD caps with capability masks; no byte-level
+  accounting, and page-table recycling is fixed-size (64 pages, 3 per process).
+- **`syscall`/`sysret` caveats**: no per-CPU GS base or KPTI; the entry stub uses
+  global scratch variables, which is safe on one CPU only.
 - **Exception recovery**: user faults kill the process slot and switch to another
   thread; kernel faults still panic and halt. No signal delivery or demand paging.
 - **`syscall` surface gaps**: no `wait`, no pipes, no file writes, no `stat`.

@@ -345,6 +345,67 @@ isr_syscall:
 bloodos_user_start:
     iretq
 
+/* Fresh fork child: rax must read 0 in ring 3, then iretq to the copied context. */
+.global bloodos_user_start_fork
+bloodos_user_start_fork:
+    xor %eax, %eax
+    iretq
+
+/* syscall/sysret fast path. On entry RCX = user RIP, R11 = user RFLAGS and RSP is
+ * still the user stack. Park the user RSP, switch to the current process's
+ * kernel stack, build the same frame the int 0x80 stub builds, call the
+ * dispatcher, then sysretq back to ring 3. */
+.global bloodos_syscall_entry
+bloodos_syscall_entry:
+    mov %rsp, bloodos_saved_user_rsp(%rip)
+    mov bloodos_current_kstack_top(%rip), %rsp
+    pushq $0x1B                         /* ss */
+    pushq bloodos_saved_user_rsp(%rip)  /* user rsp */
+    pushq %r11                          /* rflags */
+    pushq $0x23                         /* cs */
+    pushq %rcx                          /* rip */
+    pushq $0                            /* error code */
+    pushq $0x80                         /* vector */
+    push %rax
+    push %rbx
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %rbp
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, %rdi
+    call bloodos_syscall_handler
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rbp
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rbx
+    pop %rax
+    add $16, %rsp       /* vector + error code */
+    pop %rcx            /* user rip */
+    add $8, %rsp        /* cs */
+    pop %r11            /* user rflags */
+    pop %rsp            /* user rsp */
+    add $8, %rsp        /* ss slot */
+    sysretq
+
 /* --- demo ring-3 program blobs, copied into per-process user pages -------- */
 
 .section .userblobs, "a"
@@ -501,3 +562,76 @@ r0_msg:
 r0_buf:
     .skip 16
 bloodos_ublob_read0_end:
+
+.global bloodos_ublob_fork_start
+.global bloodos_ublob_fork_end
+bloodos_ublob_fork_start:
+    mov $7, %eax                /* fork() */
+    int $0x80
+    cmp $0, %eax
+    je 1f
+    mov $1, %eax
+    mov $1, %edi
+    lea fk_parent(%rip), %rsi
+    mov $fk_parent_len, %edx
+    int $0x80
+    mov $2, %eax
+    mov $7, %edi
+    int $0x80
+    jmp 2f
+1:  mov $1, %eax
+    mov $1, %edi
+    lea fk_child(%rip), %rsi
+    mov $fk_child_len, %edx
+    int $0x80
+    mov $2, %eax
+    mov $3, %edi
+    int $0x80
+2:  jmp 2b
+fk_parent:
+    .ascii "fork: parent branch\n"
+.set fk_parent_len, . - fk_parent
+fk_child:
+    .ascii "fork: child branch\n"
+.set fk_child_len, . - fk_child
+bloodos_ublob_fork_end:
+
+.global bloodos_ublob_exec_start
+.global bloodos_ublob_exec_end
+bloodos_ublob_exec_start:
+    mov $1, %eax                /* write(1, "exec: replacing image\n", 22) */
+    mov $1, %edi
+    lea ex_pre(%rip), %rsi
+    mov $ex_pre_len, %edx
+    int $0x80
+    mov $8, %eax                /* exec("hello") */
+    lea ex_prog(%rip), %rdi
+    mov $5, %esi
+    int $0x80
+    mov $2, %eax                /* exec failed */
+    mov $9, %edi
+    int $0x80
+1:  jmp 1b
+ex_pre:
+    .ascii "exec: replacing image\n"
+.set ex_pre_len, . - ex_pre
+ex_prog:
+    .ascii "hello"
+bloodos_ublob_exec_end:
+
+.global bloodos_ublob_sysq_start
+.global bloodos_ublob_sysq_end
+bloodos_ublob_sysq_start:
+    mov $1, %eax                /* write via the syscall instruction */
+    mov $1, %edi
+    lea sq_msg(%rip), %rsi
+    mov $sq_msg_len, %edx
+    syscall
+    mov $2, %eax                /* exit via the syscall instruction */
+    xor %edi, %edi
+    syscall
+1:  jmp 1b
+sq_msg:
+    .ascii "hello via syscall/sysret\n"
+.set sq_msg_len, . - sq_msg
+bloodos_ublob_sysq_end:

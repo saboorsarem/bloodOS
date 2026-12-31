@@ -152,8 +152,12 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   supervisor-only, one 2 MiB user region per process at VA 0x40000000), CR3 and
   `TSS.rsp0` switched per slot, `IF=1` user processes preempted by the PIT timer, and
   a per-process capability mask (console, vfs, ticks).
-- Syscalls via `int 0x80`: `write`, `exit`, `ticks`, `read`, `open`, `close`
-  with per-process FDs; user faults kill the process slot and the shell keeps running.
+- Syscalls via `int 0x80` and `syscall`/`sysret`: `write`, `exit`, `ticks`, `read`,
+  `open`, `close`, `fork`, `exec`, `yield` with per-process FDs; user faults kill the
+  process slot and the shell keeps running.
+- `fork` cloning a process address space, `exec` replacing the image with a built-in
+  program blob, user `open()` backed by files published from the Blood VFS, and
+  page-table reclamation on exit (`churn N` test).
 - Shell commands: `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
 - Kernel-resident process table (6 thread slots) and an in-memory VFS (8 entries,
@@ -164,9 +168,9 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   code 35.
 
 **Not yet delivered (still BLOCKED / static):**
-- `fork`/`exec` and a program loader; VFS-backed user FDs (open serves a small compiled-in read-only file table).
+- ELF loader and arbitrary binaries; full FD surface (write/readdir/unlink), `wait` syscall, copy-on-write fork.
 - Per-process address spaces, capability/quota enforcement.
-- `syscall`/`sysret` fast path; byte-level quotas and page-table reclamation; kernel faults still panic.
+- Per-CPU GS state for a multicore-safe `syscall` path, byte-level quotas, kernel-fault recovery.
 - Persistent filesystem and block driver (NVMe/ATA).
 - SMP bring-up.
 

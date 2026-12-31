@@ -1,6 +1,6 @@
 # bloodOS
 
-**A phased, pure-Blood operating-system project. Phase 3 boots a real x86-64 kernel image in QEMU — the Blood kernel prints `Hello from bloodOS!`, runs a preemptive round-robin scheduler over kernel threads and ring-3 processes, gives each process its own page tables with supervisor-only kernel mappings, serves an in-memory VFS from its serial shell, dispatches `int 0x80` syscalls (`write`, `exit`, `ticks`, `read`, `open`, `close`) under a per-process capability mask, and kills faulting user processes instead of panicking — while the userspace CLI remains separate. There is no `fork`/`exec`, no VFS-backed user file descriptors and no block storage yet.**
+**A phased, pure-Blood operating-system project. Phase 3 boots a real x86-64 kernel image in QEMU — the Blood kernel prints `Hello from bloodOS!`, runs a preemptive round-robin scheduler over kernel threads and ring-3 processes, gives each process its own page tables with supervisor-only kernel mappings, serves an in-memory VFS from its serial shell, dispatches `int 0x80` and `syscall`/`sysret` syscalls (`write`, `exit`, `ticks`, `read`, `open`, `close`, `fork`, `exec`, `yield`) under a per-process capability mask, backs user `open()` with files published from the Blood VFS, reclaims page tables on exit, and kills faulting user processes instead of panicking — while the userspace CLI remains separate. There is no ELF loader, no persistent storage and no SMP yet.**
 
 bloodOS is an attempt to build an operating system in [Blood](https://github.com/anomalyco/blood) 0.0.28 and nothing else: no C, no Rust, no TypeScript, no Node, no FFI. v0.1.0 is the Phase 0 release (userspace utilities, 13 VM tests, prepared from the Phase 0 commit `aa91d75`). Phases 2–3 (in progress) add a real bootable multiprocessing kernel image: `boot/` (multiboot trampoline + minimal hardware boundary), `kernel/` (Blood kernel: shell, scheduler policy, in-memory VFS) and `tools/` + `scripts/` (build, ISO, QEMU boot test). Phase 1 — unreleased and on `main` only — adds the layer an OS runtime would actually sit on — an in-memory VFS abstraction, a process table, host configuration facts, a shell/pipeline mode — plus userspace prototypes of kernel-shaped pieces (allocator, ring buffer, round-robin scheduler, syscall dispatch). It says out loud what the toolchain cannot do yet.
 
@@ -102,10 +102,11 @@ error code and RIP before halting (`panic` triggers `#UD`), and isolated user
 processes: per-process page tables keep kernel memory supervisor-only (`run 5`
 faults on it), syscalls go through `int 0x80` (`write`, `exit`, `ticks`,
 `read`, `open`, `close`) under a per-process capability mask, and a faulting
-user process is killed (`USERFAULT`) without bringing the kernel down. There is
-no `fork`/`exec` or program loader, `open` serves a small compiled-in read-only
-file table rather than the VFS, `syscall`/`sysret` is not implemented (`int 0x80`
-stays), and there is no persistent storage — see the BLOCKED list in
+user process is killed (`USERFAULT`) without bringing the kernel down. `fork` clones the process address space, `exec` replaces the image with a built-in
+program blob (`run 7`/`run 8`), user `open()` reads VFS files published by the
+shell, page-table pages are reclaimed on exit (`churn 30`), and both `int 0x80`
+and `syscall`/`sysret` (`run 9`) work. There is no ELF loader, no `wait` syscall,
+no file-write/readdir syscalls, and no persistent storage — see the BLOCKED list in
 [docs/BOOT.md](docs/BOOT.md). See [docs/BOOT.md](docs/BOOT.md) for the boot sequence and the hardware boundary.
 
 ## Commands
