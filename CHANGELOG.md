@@ -39,6 +39,18 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **Installer (`tools/install-disk.sh`):** partitions a disk image or block device (MBR:
+  ESP type 0xEF + BOFS type 0x99), creates the BOFS volume with the kernel image and extra
+  files, makes a FAT32 ESP, copies `/boot/kernel.elf` and a GRUB config and runs
+  `grub-install` for `x86_64-efi` and `i386-pc`, then prints the dd / Rufus steps;
+  `--boot none` does the layout without root. `scripts/run-install-test.sh` boots the
+  installed disk (UEFI under OVMF on CI) or checks the layout, and CI runs it.
+- **NVMe: two IO queue pairs.** Sectors rotate across queue 1 and queue 2; completion is
+  still polled.
+- **USB HID keyboards documented as BLOCKED** (xHCI: command/event rings, slot and address
+  device, descriptor parsing, interrupt-IN endpoint, HID report decoding) in docs/BOOT.md
+  and GAP_ANALYSIS.md.
+
 - **Partitioned BOFS disk tool and MBR-aware mount:** `tools/make-bofs-disk.sh`
   creates a raw image with an MBR whose first partition (type 0x99, BOFS) starts at
   LBA 2048 and holds the BOFS superblock plus the kernel image and extra files, then

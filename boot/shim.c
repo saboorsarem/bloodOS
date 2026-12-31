@@ -364,13 +364,23 @@ static void fb_report(void) {
 static volatile u32 *nvme_regs = 0;
 static u8 nvme_asq[4096] __attribute__((aligned(4096)));
 static u8 nvme_acq[4096] __attribute__((aligned(4096)));
-static u8 nvme_iosq[4096] __attribute__((aligned(4096)));
-static u8 nvme_iocq[4096] __attribute__((aligned(4096)));
+static u8 nvme_iosq[2][4096] __attribute__((aligned(4096)));
+static u8 nvme_iocq[2][4096] __attribute__((aligned(4096)));
 static u8 nvme_buf[4096] __attribute__((aligned(4096)));
 static u16 nvme_asq_tail = 0, nvme_acq_head = 0, nvme_acq_phase = 1;
-static u16 nvme_iosq_tail = 0, nvme_iocq_head = 0, nvme_iocq_phase = 1;
+static u16 nvme_iosq_tail[2] = {0, 0}, nvme_iocq_head[2] = {0, 0}, nvme_iocq_phase[2] = {1, 1};
 static u32 nvme_stride = 4;
 static int nvme_online = 0;
+static u32 nvme_next_q = 0;       /* rotates sectors over the two IO queue pairs */
+#define NVME_IO_QUEUES 2
+
+static int nvme_cmd(u16 qid, u32 opcode, u32 nsid, u64 prp1, u32 cdw10, u32 cdw11, u32 cdw12, u32 *result);
+
+static int nvme_add_io_queue(u32 qid) {
+    if (nvme_cmd(0, 0x05, 0, (u64)nvme_iocq[qid - 1], (63u << 16) | qid, 1u, 0, 0) != 1) return 0;
+    if (nvme_cmd(0, 0x01, 0, (u64)nvme_iosq[qid - 1], (63u << 16) | qid, 1u | (qid << 16), 0, 0) != 1) return 0;
+    return 1;
+}
 
 static void pci_write32(u8 bus, u8 dev, u8 fn, u8 off, u32 value) {
     outl(0xCF8, 0x80000000u | ((u32)bus << 16) | ((u32)dev << 11) | ((u32)fn << 8) | (off & 0xFC));
@@ -383,11 +393,12 @@ static void nvme_doorbell(u16 qid, u16 value, int cq) {
 }
 
 static int nvme_cmd(u16 qid, u32 opcode, u32 nsid, u64 prp1, u32 cdw10, u32 cdw11, u32 cdw12, u32 *result) {
-    volatile u32 *sq = (qid == 0) ? (volatile u32 *)nvme_asq : (volatile u32 *)nvme_iosq;
-    volatile u32 *cq = (qid == 0) ? (volatile u32 *)nvme_acq : (volatile u32 *)nvme_iocq;
-    u16 *tail = (qid == 0) ? &nvme_asq_tail : &nvme_iosq_tail;
-    u16 *head = (qid == 0) ? &nvme_acq_head : &nvme_iocq_head;
-    u16 *phase = (qid == 0) ? &nvme_acq_phase : &nvme_iocq_phase;
+    u32 q = (qid == 0) ? 0 : (qid - 1);
+    volatile u32 *sq = (qid == 0) ? (volatile u32 *)nvme_asq : (volatile u32 *)nvme_iosq[q];
+    volatile u32 *cq = (qid == 0) ? (volatile u32 *)nvme_acq : (volatile u32 *)nvme_iocq[q];
+    u16 *tail = (qid == 0) ? &nvme_asq_tail : &nvme_iosq_tail[q];
+    u16 *head = (qid == 0) ? &nvme_acq_head : &nvme_iocq_head[q];
+    u16 *phase = (qid == 0) ? &nvme_acq_phase : &nvme_iocq_phase[q];
     volatile u32 *e = sq + (u32)(*tail) * 16;
     for (u32 i = 0; i < 16; i++) e[i] = 0;
     e[0] = opcode;
@@ -421,7 +432,8 @@ static int nvme_sector(int write, u64 lba, const u8 *in, u8 *out) {
     if (!nvme_online || lba > 0xFFFFFFFFull) return 0;
     for (u64 i = 0; i < 512; i++) nvme_buf[i] = write ? in[i] : 0;
     __sync_synchronize();
-    if (nvme_cmd(1, write ? 0x01u : 0x02u, 1, (u64)nvme_buf, (u32)lba, (u32)(lba >> 32), 0, 0) != 1) return 0;
+    u32 qid = 1 + (nvme_next_q++ % NVME_IO_QUEUES);
+    if (nvme_cmd((u16)qid, write ? 0x01u : 0x02u, 1, (u64)nvme_buf, (u32)lba, (u32)(lba >> 32), 0, 0) != 1) return 0;
     if (!write) for (u64 i = 0; i < 512; i++) out[i] = nvme_buf[i];
     return 1;
 }
@@ -464,8 +476,12 @@ static void nvme_boot(void) {
     if ((nvme_regs[0x1C / 4] & 1u) == 0) { nvme_puts("[nvme] controller did not become ready\n"); return; }
 
     if (nvme_cmd(0, 0x06, 0, (u64)nvme_buf, 1u, 0, 0, 0) != 1) { nvme_puts("[nvme] identify failed\n"); return; }
-    if (nvme_cmd(0, 0x05, 0, (u64)nvme_iocq, (63u << 16) | 1u, 1u, 0, 0) != 1) { nvme_puts("[nvme] io cq failed\n"); return; }
-    if (nvme_cmd(0, 0x01, 0, (u64)nvme_iosq, (63u << 16) | 1u, 1u | (1u << 16), 0, 0) != 1) { nvme_puts("[nvme] io sq failed\n"); return; }
+    for (u32 q = 1; q <= NVME_IO_QUEUES; q++) {
+        if (!nvme_add_io_queue(q)) {
+            nvme_puts("[nvme] io queue setup failed\n");
+            return;
+        }
+    }
 
     nvme_puts("[nvme] controller online, bar ");
     nvme_hex32((u32)bar);

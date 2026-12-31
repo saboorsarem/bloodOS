@@ -255,12 +255,37 @@ keypad slash and asterisk, cursor left as backspace, cursor right as space).
 types `help` and `echo SHIFT!` (shifted keys), checks that the shell answered, then
 dumps the screen to assert the framebuffer console has ink.
 
-**USB HID keyboards are BLOCKED for now.** The boundary can scan PCI and map MMIO (the
-NVMe driver does both), so an xHCI driver is reachable, but it needs the command/event
-ring protocol, slot enable and address-device commands, USB descriptor parsing, endpoint
-configuration for interrupt IN and HID report decoding. QEMU can emulate it
-(`-device qemu-xhci -device usb-kbd`), so the next step is a minimal xHCI driver with one
-interrupt-IN endpoint and a test that types through `usb-kbd`.
+**USB HID keyboards are BLOCKED.** The boundary can scan PCI and map MMIO (the NVMe
+driver does both), so an xHCI driver is reachable in principle, but it is a subsystem on its
+own: `USBCMD`/`USBSTS` bring-up and controller halt, the command ring with Enable Slot,
+Address Device and Configure Endpoint plus input/output device contexts, the event ring
+segment table, control transfers on endpoint 0 to fetch the device, configuration and HID
+report descriptors, an interrupt-IN transfer ring that has to be polled (the kernel has no
+transfer scheduling yet), and HID boot-protocol report decoding into the same key ring the
+PS/2 driver feeds. QEMU can emulate the whole path with
+`-device qemu-xhci -device usb-kbd`, so the next step is that driver plus a
+`scripts/run-usb-kbd-test.sh` that types through `usb-kbd` and asserts the shell answer.
+
+### Installing to a disk
+
+`tools/install-disk.sh <image-or-device> [--size-mb N] [--boot auto|uefi|bios|none] [--yes] [files...]`
+is the installer:
+
+- writes an MBR with partition 1 = ESP (type 0xEF, 32 MiB) and partition 2 = BOFS (type
+  0x99) filling the rest of the disk;
+- writes the BOFS superblock and installs the kernel image plus any extra files into
+  partition 2 (the same layout `fs ls` reports, now at the partition's LBA);
+- creates a FAT32 ESP with `mkfs.vfat`, mounts it through a loop device, copies
+  `/boot/kernel.elf` and `/boot/grub/grub.cfg`, and runs `grub-install` for
+  `x86_64-efi` (`--removable --no-nvram`) and `i386-pc` so the disk boots on UEFI
+  firmware and on legacy BIOS;
+- prints the dd / Rufus steps for writing the image to a USB stick. `--boot none` skips the
+  bootloader and needs no root, so it also runs on Windows under Git Bash.
+
+`scripts/run-install-test.sh` builds an image with the installer and boots it: on CI (root,
+grub tools) it boots the finished disk directly under OVMF and asserts the kernel banner;
+without those tools it boots the kernel with the image attached and asserts the BOFS volume
+is found in partition 2 at LBA 67584.
 
 ### Partitioned BOFS volumes and NVMe
 

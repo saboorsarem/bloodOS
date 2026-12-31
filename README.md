@@ -98,6 +98,9 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 - **NVMe storage** — a polled NVMe driver (PCI scan, BAR0 MMIO, admin queue pair, one IO
   queue pair) serves the block layer: NVM read and NVM write, so BOFS mount/read/write work on
   an NVMe namespace. `scripts/run-nvme-test.sh` proves it against an emulated controller.
+- **Installer** — `tools/install-disk.sh` partitions a disk, creates a BOFS volume with the
+  kernel and files, installs GRUB for UEFI and legacy BIOS, and prints the dd/Rufus steps;
+  `scripts/run-install-test.sh` boots the result.
 - **Partitioned BOFS disks** — `tools/make-bofs-disk.sh` builds an MBR-partitioned image whose
   BOFS partition (type 0x99 at LBA 2048) carries the kernel image and extra files; the kernel
   mounts the first partition that starts with the BOFS magic. `scripts/run-bofs-disk-test.sh`
