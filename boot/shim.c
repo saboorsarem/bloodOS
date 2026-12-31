@@ -240,7 +240,8 @@ static u8 thread_stacks[SLOT_MAX][THREAD_STACK] __attribute__((aligned(16)));
 
 static void sched_pick(void);
 
-static u64 gdt[7];
+#define GDT_TSS_BASE 5 /* first TSS descriptor slot: selector 0x28 + 16*cpu */
+static u64 gdt[GDT_TSS_BASE + 2 * MAX_CPUS];
 
 struct tss64 {
     u32 reserved0;
@@ -254,7 +255,7 @@ struct tss64 {
     u16 iomap_base;
 } __attribute__((packed));
 
-static struct tss64 tss;
+static struct tss64 tss[MAX_CPUS];
 
 struct gdt_ptr {
     u16 limit;
@@ -691,7 +692,12 @@ void bloodos_apitimer_isr(void) {
 
 void ap_main(u64 idx) {
     x2apic_init_local(); /* the AP's LAPIC is in xAPIC mode after INIT */
-    if (idx < MAX_CPUS) cpu_online[idx] = 1;
+    if (idx < MAX_CPUS) {
+        u16 sel = (u16)((GDT_TSS_BASE + 2 * idx) * 8);
+        tss[idx].rsp0 = (u64)&ap_stacks[idx][8192];
+        __asm__ volatile("ltr %0" : : "r"(sel)); /* per-CPU TSS: its own rsp0 */
+        cpu_online[idx] = 1;
+    }
     wrmsr(0x83E, 0x3);     /* LAPIC timer: divide by 16 */
     wrmsr(0x832, 0x20082); /* periodic timer, vector 0x82 */
     wrmsr(0x838, 0x100000); /* initial count */
@@ -764,8 +770,8 @@ static void smp_init(void) {
     u64 tramp_len = (u64)(ap_trampoline_end - ap_trampoline);
     mem_copy((void *)0x8000, ap_trampoline, tramp_len);
     /* kernel GDT copy + 10-byte lgdt pointer used once long mode is on */
-    mem_copy((void *)0x8B00, (const void *)&gdt[0], 56);
-    *(volatile u16 *)0x8B40 = 55;
+    mem_copy((void *)0x8B00, (const void *)&gdt[0], sizeof(gdt));
+    *(volatile u16 *)0x8B40 = (u16)(sizeof(gdt) - 1);
     *(volatile u64 *)0x8B42 = 0x8B00;
     /* temporary 32-bit GDT: 0x08 code32, 0x10 data, 0x18 code64 */
     *(volatile u64 *)0x8C00 = 0;
@@ -965,22 +971,24 @@ static void user_init(void) {
     static const u64 kdata = 0x00CF92000000FFFFULL;
     static const u64 ucode = 0x00AFFA000000FFFFULL;
     static const u64 udata = 0x00CFF2000000FFFFULL;
-    for (int i = 0; i < 7; i++) gdt[i] = 0;
+    for (usize i = 0; i < sizeof(gdt) / sizeof(gdt[0]); i++) gdt[i] = 0;
     gdt[1] = kcode;
     gdt[2] = kdata;
     gdt[3] = udata;  /* 0x18: sysret loads SS = STAR[63:48]+8 */
     gdt[4] = ucode;  /* 0x20: sysret loads CS = STAR[63:48]+16 -> 0x23 */
-    for (usize i = 0; i < sizeof(tss); i++) ((u8 *)&tss)[i] = 0;
-    u64 base = (u64)&tss;
-    gdt[5] = (u64)103 | ((base & 0xFFFFFFULL) << 16) | (0x89ULL << 40) | (((base >> 24) & 0xFFULL) << 56);
-    gdt[6] = base >> 32;
-    tss.rsp0 = (u64)&proc_kstack[0][THREAD_STACK];
-    tss.iomap_base = (u16)sizeof(tss);
+    for (u64 cpu = 0; cpu < MAX_CPUS; cpu++) {
+        for (usize i = 0; i < sizeof(struct tss64); i++) ((u8 *)&tss[cpu])[i] = 0;
+        u64 base = (u64)&tss[cpu];
+        gdt[GDT_TSS_BASE + 2 * cpu] = (u64)103 | ((base & 0xFFFFFFULL) << 16) | (0x89ULL << 40) | (((base >> 24) & 0xFFULL) << 56);
+        gdt[GDT_TSS_BASE + 2 * cpu + 1] = base >> 32;
+        tss[cpu].rsp0 = (u64)&proc_kstack[0][THREAD_STACK];
+        tss[cpu].iomap_base = (u16)sizeof(struct tss64);
+    }
     struct gdt_ptr gp;
     gp.limit = (u16)(sizeof(gdt) - 1);
     gp.base = (u64)&gdt[0];
     __asm__ volatile("lgdt %0" : : "m"(gp));
-    u16 sel = 0x28;
+    u16 sel = (u16)((GDT_TSS_BASE) * 8);
     __asm__ volatile("ltr %0" : : "r"(sel));
 }
 
@@ -1111,7 +1119,7 @@ static void sched_pick(void) {
     current_thread = cand;
     cpus[0].kstack_top = threads[cand].kstack_top;
     if (threads[cand].kind == 1) {
-        tss.rsp0 = threads[cand].kstack_top;
+        tss[0].rsp0 = threads[cand].kstack_top;
         load_cr3(threads[cand].cr3);
     } else {
         load_cr3(kernel_cr3);
