@@ -183,9 +183,11 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   (0x1240060 + i*8 KiB), its `cpu_local` through `IA32_GS_BASE`, the BSP's IDT and
   calls `ap_main(i)`. APs enable x2APIC, mark themselves online, `sti` and idle. A TLB
   shootdown is a fixed IPI on vector 0x81: `bloodos_ipi_isr` reloads CR3, writes the
-  x2APIC EOI and bumps `cpu_ipis`. The scheduler is still one run queue on the BSP —
-  per-CPU run queues and LAPIC timers are the next SMP step — and `cpus` shows the
-  per-CPU online state, BSP timer ticks, AP idle loops and IPIs.
+  x2APIC EOI and bumps `cpu_ipis`. Each AP programs its own LAPIC
+  timer (divide 16, periodic, vector 0x82 → `bloodos_apitimer_isr` bumps that CPU's
+  `cpu_ticks` and writes the x2APIC EOI), so every CPU keeps its own time. The
+  scheduler is still one run queue on the BSP — per-CPU run queues are the next SMP
+  step — and `cpus` shows the per-CPU online state, timer ticks, AP idle loops and IPIs.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,

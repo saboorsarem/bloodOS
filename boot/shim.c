@@ -164,6 +164,7 @@ static struct idt_ptr idt_global;
 
 extern void isr_timer(void);
 extern void isr_ipi(void);
+extern void isr_apitimer(void);
 extern u8 ap_trampoline[], ap_trampoline_end[];
 extern void isr_syscall(void);
 extern u64 bloodos_exc_table[32];
@@ -632,9 +633,19 @@ static void ticks_delay(u64 n) {
     while (timer_ticks - s < n) __asm__ volatile("pause");
 }
 
+void bloodos_apitimer_isr(void) {
+    u64 idx = 0;
+    __asm__ volatile("mov %%gs:16, %0" : "=r"(idx));
+    if (idx < MAX_CPUS) cpu_ticks[idx]++;
+    wrmsr(0x80B, 0); /* x2APIC EOI */
+}
+
 void ap_main(u64 idx) {
     x2apic_init_local(); /* the AP's LAPIC is in xAPIC mode after INIT */
     if (idx < MAX_CPUS) cpu_online[idx] = 1;
+    wrmsr(0x83E, 0x3);     /* LAPIC timer: divide by 16 */
+    wrmsr(0x832, 0x20082); /* periodic timer, vector 0x82 */
+    wrmsr(0x838, 0x100000); /* initial count */
     __asm__ volatile("sti");
     for (;;) {
         if (idx < MAX_CPUS) cpu_idle[idx]++;
@@ -1644,6 +1655,7 @@ static void timer_init(void) {
     idt_set_gate(32, isr_timer);
     idt_set_gate_attr(0x80, isr_syscall, 0xEE); /* DPL3 interrupt gate: int 0x80 */
     idt_set_gate(0x81, isr_ipi);               /* SMP TLB-shootdown IPI */
+    idt_set_gate(0x82, isr_apitimer);          /* per-CPU LAPIC timer on the APs */
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
     idtr.base = (u64)&idt[0];

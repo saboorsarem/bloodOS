@@ -154,10 +154,11 @@ struct VEntry {
 struct Vfs {
     entries: [VEntry; 8]
     count: u64
+    quota: u64
 }
 
 fn vfs_empty() -> Vfs {
-    Vfs { entries: [VEntry { path: [0; 16], path_len: 0, data: [0; 24], data_len: 0, kind: 0 }; 8], count: 0 }
+    Vfs { entries: [VEntry { path: [0; 16], path_len: 0, data: [0; 24], data_len: 0, kind: 0 }; 8], count: 0, quota: 192 }
 }
 
 fn vfs_find(vfs: Vfs, name: Buff) -> u64 {
@@ -175,6 +176,27 @@ fn vfs_find(vfs: Vfs, name: Buff) -> u64 {
         i += 1
     }
     999
+}
+
+fn vfs_used(vfs: Vfs) -> u64 {
+    let used: u64 = 0
+    let i: u64 = 0
+    while i < vfs.count {
+        used += vfs.entries[i].data_len
+        i += 1
+    }
+    used
+}
+
+fn vfs_quota_ok(vfs: Vfs, old_len: u64, new_len: u64) -> bool needs { Console } {
+    let after = vfs_used(vfs) - old_len + new_len
+    if after <= vfs.quota { return true }
+    out("vfs: quota exceeded (cap ")
+    out_u64(vfs.quota)
+    out(" bytes, need ")
+    out_u64(after)
+    out(")\n")
+    false
 }
 
 fn last_slash(name: Buff) -> u64 {
@@ -277,6 +299,7 @@ fn vfs_write(mut vfs: Vfs, line: [u8; 96], len: u64, name: Buff, payload: Buff) 
             return
         }
         if !vfs_need_parent(vfs, name) { return }
+        if !vfs_quota_ok(vfs, 0, payload.len) { return }
         let slot = vfs.count
         let i: u64 = 0
         while i < name.len {
@@ -306,6 +329,7 @@ fn vfs_write(mut vfs: Vfs, line: [u8; 96], len: u64, name: Buff, payload: Buff) 
         out("\n")
         return
     }
+    if !vfs_quota_ok(vfs, vfs.entries[idx].data_len, payload.len) { return }
     vfs.entries[idx].data_len = payload.len
     let j: u64 = 0
     while j < payload.len {
@@ -367,16 +391,13 @@ fn vfs_list(vfs: Vfs) needs { Console } {
         hi += 1
         hn = Console.host_dir(hi, hb[0..24])
     }
-    let used: u64 = 0
-    let ui: u64 = 0
-    while ui < vfs.count {
-        used += vfs.entries[ui].data_len
-        ui += 1
-    }
+    let used = vfs_used(vfs)
     out("vfs: / (")
     out_u64(vfs.count)
     out(" entries, ")
     out_u64(used)
+    out("/")
+    out_u64(vfs.quota)
     out(" bytes used)\n")
     let i: u64 = 0
     while i < vfs.count {
@@ -393,6 +414,26 @@ fn vfs_list(vfs: Vfs) needs { Console } {
     }
 }
 
+fn vfs_quota_cmd(mut vfs: Vfs, arg: Buff) needs { Console } {
+    if arg.len == 0 {
+        out("vfs: quota ")
+        out_u64(vfs.quota)
+        out(" bytes (")
+        out_u64(vfs_used(vfs))
+        out(" used)\n")
+        return
+    }
+    let q = parse_u64(arg)
+    if q > 192 {
+        out("vfs: quota too large (max 192 bytes)\n")
+        return
+    }
+    vfs.quota = q
+    out("vfs: quota set to ")
+    out_u64(q)
+    out(" bytes\n")
+}
+
 fn vfs_command(line: [u8; 96], len: u64, mut vfs: Vfs) needs { Console } {
     let sub = token(line, len, 1)
     if same_token(line, sub, "mkdir") {
@@ -403,10 +444,12 @@ fn vfs_command(line: [u8; 96], len: u64, mut vfs: Vfs) needs { Console } {
         vfs_write(mut vfs, line, len, name, payload)
     } else if same_token(line, sub, "read") {
         vfs_read(vfs, token_buff(line, len, 2))
+    } else if same_token(line, sub, "quota") {
+        vfs_quota_cmd(mut vfs, token_buff(line, len, 2))
     } else if same_token(line, sub, "list") {
         vfs_list(vfs)
     } else {
-        out("usage: vfs mkdir|write|read|list\n")
+        out("usage: vfs mkdir|write|read|list|quota\n")
     }
 }
 

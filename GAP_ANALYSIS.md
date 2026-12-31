@@ -188,7 +188,9 @@ Delivered this pass (inside the documented boundary):
   interrupts enabled and answer TLB shootdown IPIs (vector 0x81: reload CR3, x2APIC EOI,
   bump `cpu_ipis`). `smp_tlb_shootdown()` fires on every COW resolution and process
   teardown. `cpus` prints per-CPU online state, BSP timer ticks, AP idle loops and IPI
-  counts; verified in QEMU with `-smp 2` and `-smp 4`.
+  counts; verified in QEMU with `-smp 2` and `-smp 4`. Each AP also gets its own
+  LAPIC timer (periodic, vector 0x82) that ticks its `cpu_ticks` entry, so `cpus`
+  shows independent per-CPU time.
 
 What is still BLOCKED and what Blood would need:
 
@@ -197,10 +199,10 @@ What is still BLOCKED and what Blood would need:
 | Freestanding target (no libc, no runtime) | Missing — boundary shim | every kernel without the shim |
 | Inline assembly / privileged intrinsics | Missing — traps, GDT/TSS, CR3, MSRs, swapgs, page tables in the boundary | kernel/scheduler code written wholly in Blood |
 | No-allocation runtime mode | Missing — fixed pools | kernel objects must come from static pools |
-| SMP | Partial — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs and TLB shootdown work; the scheduler still runs one run queue on the BSP and APs idle | running user work on every core |
+| SMP | Partial — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs, TLB shootdown and a per-CPU LAPIC timer (vector 0x82) work; the run queue is still one instance on the BSP | running user work on every core |
 | Dynamic ELF (`PT_INTERP`, relocations, ASLR) | Blocked — static ET_EXEC only, loaded at its linked `0x40000000` | libc-linked/distro binaries |
 | Kernel-fault recovery | Blocked — kernel-mode faults still panic and halt; only user faults and COW resolution resume | recovering from kernel faults |
-| Quotas / accounting | Basic — capability masks + fixed slot/region/FD pools; no byte accounting | resource limits per process |
+| Quotas / accounting | Basic — capability masks, fixed slot/region/FD pools and a byte quota on the shell VFS (`vfs quota <bytes>`); no per-process byte accounting | resource limits per process |
 | VFS model | Flat hosted table (12 × 8 KiB) + built-in files; no directories, no persistence | real filesystems |
 | Persistent storage | Missing — all in memory / compiled in | NVMe/ATA drivers |
 | In-kernel Blood heap | Missing — the runtime allocator path is unusable in-kernel | dynamic kernel allocations |

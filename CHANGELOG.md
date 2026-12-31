@@ -86,6 +86,11 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **Bidirectional VFS/FD sync:** `bloodos_vfs_host_read`/`bloodos_vfs_host_dir`
     let the Blood shell's `vfs read`/`vfs list` see files user programs create and
     write (`vfs read fromuser`).
+  - **VFS quota + directories:** `vfs quota <bytes>` caps total stored bytes
+    (writes over the cap fail with `vfs: quota exceeded`), paths must resolve their
+    parent directory, and `vfs list` reports `used/cap` bytes.
+  - **Per-CPU LAPIC timer:** each AP programs its own periodic LAPIC timer (vector
+    0x82); `cpus` now shows independent per-CPU ticks.
   - **SMP:** ACPI MADT parse (RSDP -> XSDT/RSDT -> LAPIC/x2APIC entries), x2APIC
     enable plus INIT-SIPI-SIPI AP start via `boot/ap_trampoline.S` (real -> 32-bit ->
     64-bit, temporary and kernel GDT hand-off), per-CPU `cpu_local`/`cpu_online`/

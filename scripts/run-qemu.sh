@@ -94,6 +94,10 @@ send() {
   send 'vfs write etc/motd hello vfs'
   send 'vfs read etc/motd'
   send 'vfs list'
+  send 'vfs quota 18'
+  send 'vfs write etc/motd hello vfs'
+  send 'vfs write etc/big 0123456789'
+  send 'vfs quota'
   send 'ls'
   send 'ps'
   send 'kill 1'
@@ -223,13 +227,18 @@ need "vfs: wrote 9 byte(s) to etc/motd"
 need "vfs: etc/motd = hello vfs"
 need "dir   etc  0 bytes"
 need "file  etc/motd  9 bytes"
+# byte quota: an 18-byte cap lets the 9-byte overwrite through and rejects a second file
+need "vfs: quota set to 18 bytes"
+need "vfs: quota exceeded (cap 18 bytes, need 28)"
+need "vfs: quota 18 bytes (18 used)"
 
 # SMP: the BSP parses the ACPI MADT and starts the AP through the SIPI trampoline;
-# both CPUs report online, the AP idles and answers TLB shootdown IPIs
+# both CPUs report online, the AP's own LAPIC timer delivers ticks to it, and it
+# answers TLB shootdown IPIs
 need "CPUs online: 0x0000000000000002"
 need "cpu 0 online 1"
 need "cpu 1 online 1"
-if ! grep -Eq '^cpu 1 online 1 ticks 0 idle [1-9][0-9]* ipis [1-9][0-9]*' "$LOG"; then
+if ! grep -Eq '^cpu 1 online 1 ticks [1-9][0-9]* idle [1-9][0-9]* ipis [1-9][0-9]*' "$LOG"; then
   echo "FAIL: AP did not run or did not receive TLB shootdown IPIs" >&2
   exit 1
 fi
