@@ -30,7 +30,6 @@ set timeout=0
 set default=0
 
 menuentry "bloodOS" {
-    set gfxpayload=1024x768x32
     multiboot /boot/kernel.elf
     boot
 }

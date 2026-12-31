@@ -1,38 +1,39 @@
 #!/usr/bin/env bash
-# PS/2 keyboard smoke test: boot the kernel, type "help\n" through QEMU's
-# monitor sendkey (the PS/2 keyboard path, not the serial port) and check that
-# the shell answered.
+# PS/2 keyboard + framebuffer smoke test: boot the image, type "help\n" through
+# QEMU's monitor sendkey (the PS/2 keyboard path, not the serial port), check the
+# shell answered, then dump the screen and check the framebuffer console drew it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-KERNEL="${1:-build/kernel/kernel.elf}"
-LOG="build/kernel/qemu-kbd.log"
-PORT="${KBD_MONITOR_PORT:-4477}"
-QEMU="${QEMU:-qemu-system-x86_64}"
-
-if [ ! -f "$KERNEL" ]; then
-  echo "FAIL: kernel not found: $KERNEL" >&2
-  exit 1
-fi
 PY="$(command -v python3 || command -v python || true)"
 if [ -z "$PY" ]; then echo "FAIL: python3/python required for the monitor driver" >&2; exit 1; fi
 
 cd "$ROOT"
+TARGET="${1:-}"
+if [ -z "$TARGET" ]; then
+  if [ -f build/kernel/bloodos.iso ]; then TARGET=build/kernel/bloodos.iso; else TARGET=build/kernel/kernel.elf; fi
+fi
+if [ ! -f "$TARGET" ]; then echo "FAIL: boot image not found: $TARGET" >&2; exit 1; fi
+case "$TARGET" in
+  *.iso) BOOT=(-cdrom "$(wpath "$TARGET" 2>/dev/null || printf '%s' "$TARGET")") ;;
+  *)     BOOT=(-kernel "$(wpath "$TARGET" 2>/dev/null || printf '%s' "$TARGET")") ;;
+esac
+LOG="build/kernel/qemu-kbd.log"
+PORT="${KBD_MONITOR_PORT:-4477}"
+QEMU="${QEMU:-qemu-system-x86_64}"
 mkdir -p "$(dirname "$LOG")"
-rm -f "$LOG"
-case "$KERNEL" in /*) KERNEL="$(cd "$(dirname "$KERNEL")" && pwd)/$(basename "$KERNEL")";; esac
+rm -f "$LOG" build/kernel/fb.ppm
 
-"$QEMU" -kernel "$KERNEL" -m 256M -cpu max -smp 2 -serial "file:$LOG" \
+"$QEMU" "${BOOT[@]}" -m 256M -cpu max -smp 2 -serial "file:$LOG" \
   -display none -no-reboot -monitor "tcp:127.0.0.1:$PORT,server,nowait" \
   -device isa-debug-exit,iobase=0x501,iosize=0x04 &
 QPID=$!
-sleep 3
-
+sleep 4
 
 "$PY" - "$PORT" <<'EOF'
 import socket, sys, time
 port = int(sys.argv[1])
-deadline = time.time() + 10
+deadline = time.time() + 15
 while True:
     try:
         s = socket.create_connection(("127.0.0.1", port), timeout=2)
@@ -68,8 +69,7 @@ fi
 import sys
 data = open("build/kernel/fb.ppm", "rb").read()
 head, _, rest = data.partition(b"\n255\n")
-w, h = head.split()[1:3]
-w, h = int(w), int(h)
+w, h = (int(v) for v in head.split()[1:3])
 pixels = rest[: w * h * 3]
 bg = pixels[:3]
 ink = sum(1 for i in range(0, len(pixels), 3) if pixels[i : i + 3] != bg)
