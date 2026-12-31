@@ -37,14 +37,14 @@ rm -f "$LOG"
 set +e
 (
   sleep 8
-  for c in h a l t; do printf '%s' "$c"; sleep 0.05; done
-  printf '\n'
+  for c in h a l t; do printf '%s' "$c" || true; sleep 0.05; done
+  printf '\n' || true
   sleep 2
 ) | timeout "$TIMEOUT" "$QEMU" \
   -m 256M \
   -cpu max \
   -smp 2 \
-  -bios "$FIRMWARE" \
+  -drive "if=pflash,format=raw,readonly=on,file=$FIRMWARE" \
   -cdrom "$ISO" \
   -serial stdio \
   -display none \
