@@ -93,6 +93,10 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **In-kernel Blood heap:** a bump allocator over a 512-byte static arena
     (`heap` shell command) with alloc/store/load self-test and an oversized-request
     rejection; kernel tables still use fixed pools.
+  - **Per-CPU current thread:** `current_thread` is no longer a global — it resolves to
+    `cpus[cpu].current` through `gs:16`, and the GS base is installed before the first
+    timer IRQ so the timer/syscall/exception paths are per-CPU. `sched_pick` uses the
+    local CPU's `rsp0`/kstack.
   - **Per-CPU TSS:** one TSS descriptor per CPU (`0x28 + 16*cpu`) with its own
     `rsp0`; the AP loads its own TSS with `ltr`. Prerequisite for running user
     threads on the APs (still BSP-only).

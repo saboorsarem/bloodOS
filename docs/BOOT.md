@@ -190,8 +190,10 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   step — and `cpus` shows the per-CPU online state, timer ticks, AP idle loops and IPIs.
   Each CPU gets its own TSS descriptor (`GDT_TSS_BASE + 2*cpu`, selector
   `0x28 + 16*cpu`) with its own `rsp0`, and the AP loads its TSS with `ltr` in
-  `ap_main`; user threads still run only on the BSP until `current_thread` becomes
-  per-CPU.
+  `ap_main`. The "current thread" is per-CPU too: `cpus[cpu].current` is reached
+  through `gs:16` (`cpu_index()`), swapped in on every kernel entry, and the GS base is
+  installed before the first timer IRQ. The BSP scheduler still hands user threads only
+  to the BSP; the cross-CPU hand-off is the remaining SMP step.
 - **Polled ATA PIO + per-CPU run queues.** `disk [lba]` reads one 512-byte sector from
   the primary IDE channel (LBA28 READ SECTORS, polled, IRQ14 acknowledged and ignored),
   publishes the text as `disk0` in the hosted VFS and prints it. `work N` enqueues N

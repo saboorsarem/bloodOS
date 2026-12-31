@@ -77,6 +77,7 @@ struct cpu_local {
     u64 kstack_top;
     u64 user_rsp;
     u64 index;
+    u64 current; /* thread slot currently running on this CPU */
 };
 #define MAX_CPUS 8
 static struct cpu_local cpus[MAX_CPUS];
@@ -232,7 +233,12 @@ struct thread {
 
 static struct thread threads[SLOT_MAX];
 static u64 nthreads = 0;
-static u64 current_thread = 0;
+static inline u64 cpu_index(void) {
+    u64 i;
+    __asm__ volatile("mov %%gs:16, %0" : "=r"(i));
+    return i;
+}
+#define current_thread (cpus[cpu_index()].current)
 static u64 next_thread_id = 1;
 static int sched_enabled = 0;
 static u64 sched_budget = 0;
@@ -1117,9 +1123,9 @@ static void sched_pick(void) {
     if (threads[prev].state == 1) threads[prev].state = 0;
     threads[cand].state = 1;
     current_thread = cand;
-    cpus[0].kstack_top = threads[cand].kstack_top;
+    cpus[cpu_index()].kstack_top = threads[cand].kstack_top;
     if (threads[cand].kind == 1) {
-        tss[0].rsp0 = threads[cand].kstack_top;
+        tss[cpu_index()].rsp0 = threads[cand].kstack_top;
         load_cr3(threads[cand].cr3);
     } else {
         load_cr3(kernel_cr3);
@@ -1138,6 +1144,7 @@ static u64 pick_free_slot(void) {
 extern void bloodos_user_start_fork(void);
 
 static void threads_init(void) {
+    wrmsr(0xC0000101, (u64)&cpus[0]); /* per-CPU GS must be live before current_thread */
     kernel_cr3 = (u64)&pml4_table[0];
     pt_init();
     mem_zero(&threads[0], sizeof(threads[0]));
@@ -1786,6 +1793,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     (void)multiboot_magic;
     serial_init();
     bloodos_serial_write((const u8 *)"[boot] long mode, serial online\n", 32);
+    wrmsr(0xC0000101, (u64)&cpus[0]); /* per-CPU GS before the first timer IRQ */
     timer_init();
     threads_init();
     user_init();
