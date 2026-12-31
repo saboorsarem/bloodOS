@@ -188,7 +188,13 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   `cpu_ticks` and writes the x2APIC EOI), so every CPU keeps its own time. The
   scheduler is still one run queue on the BSP — per-CPU run queues are the next SMP
   step — and `cpus` shows the per-CPU online state, timer ticks, AP idle loops and IPIs.
-- **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `spawn`, `kill N`,
+- **Polled ATA PIO + per-CPU run queues.** `disk [lba]` reads one 512-byte sector from
+  the primary IDE channel (LBA28 READ SECTORS, polled, IRQ14 acknowledged and ignored),
+  publishes the text as `disk0` in the hosted VFS and prints it. `work N` enqueues N
+  jobs into the APs' per-CPU run queues; each AP runs its own queue in `ap_main`
+  (`cpu_current` = 1 while a job runs) and counts `cpu_work`, so `cpus` shows
+  `work N` per CPU.
+- **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `work N`, `disk`, `heap`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,
   12 loader/ELF, 13 cow), `churn N`, `echo`, `panic`, `halt`.

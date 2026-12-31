@@ -41,6 +41,11 @@ esac
 mkdir -p "$(dirname "$LOG")"
 rm -f "$LOG"
 
+# small raw disk image for the polled ATA PIO read path (sector 0 holds a marker)
+DISK="$ROOT/build/kernel/disk.img"
+dd if=/dev/zero of="$DISK" bs=512 count=8 2>/dev/null
+printf 'bloodOS persistent disk0' | dd of="$DISK" conv=notrunc 2>/dev/null
+
 set +e
 send() {
   # type one command a character at a time so the 16-byte UART FIFO never overflows
@@ -73,6 +78,8 @@ send() {
   send 'run 11'
   send 'run 12'
   send 'run 13'
+  send 'disk'
+  send 'vfs read disk0'
   sleep 1
   send 'vfs read fromuser'
   sleep 1
@@ -80,6 +87,7 @@ send() {
   send 'run 3'
   sleep 1
   send 'churn 30'
+  send 'work 8'
   send 'cpus'
   send 'run 2'
   send 'run 2'
@@ -111,6 +119,7 @@ send() {
   -m 256M \
   -cpu max \
   -smp 2 \
+  -drive file="$(wpath "$DISK")",if=ide,format=raw,index=0,media=disk \
   -serial stdio \
   -display none \
   -no-reboot \
@@ -239,10 +248,22 @@ need "vfs: quota 18 bytes (18 used)"
 need "CPUs online: 0x0000000000000002"
 need "cpu 0 online 1"
 need "cpu 1 online 1"
-if ! grep -Eq '^cpu 1 online 1 ticks [1-9][0-9]* idle [1-9][0-9]* ipis [1-9][0-9]*' "$LOG"; then
-  echo "FAIL: AP did not run or did not receive TLB shootdown IPIs" >&2
+if ! grep -Eq '^cpu 1 online 1 ticks [1-9][0-9]* idle [1-9][0-9]* work [1-9][0-9]* ipis [1-9][0-9]*' "$LOG"; then
+  echo "FAIL: AP did not run or did not work" >&2
   exit 1
 fi
+if ! grep -Eq '^cpu 0 online 1 ticks [1-9][0-9]* idle 0 work 0 ipis 0$' "$LOG"; then
+  echo "FAIL: BSP cpu line changed" >&2
+  exit 1
+fi
+
+# polled ATA PIO: sector 0 of the attached raw disk is published as disk0
+need "disk: lba 0 = bloodOS persistent disk0"
+need "disk: published as disk0 (24 bytes)"
+need "vfs: disk0 = bloodOS persistent disk0"
+
+# per-CPU run queues: jobs queued on the AP are executed and counted there
+need "work: queued 8 job(s) on APs"
 
 # in-kernel Blood heap: bump allocator over a fixed arena, self-tested
 need "heap: bump arena 512 bytes, 3 allocations, 48 bytes in use; offsets 0 16 40"

@@ -199,12 +199,12 @@ What is still BLOCKED and what Blood would need:
 | Freestanding target (no libc, no runtime) | Missing — boundary shim | every kernel without the shim |
 | Inline assembly / privileged intrinsics | Missing — traps, GDT/TSS, CR3, MSRs, swapgs, page tables in the boundary | kernel/scheduler code written wholly in Blood |
 | No-allocation runtime mode | Missing — fixed pools | kernel objects must come from static pools |
-| SMP | Partial — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs, TLB shootdown and a per-CPU LAPIC timer (vector 0x82) work; the run queue is still one instance on the BSP | running user work on every core |
+| SMP | Partial — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs, TLB shootdown, a per-CPU LAPIC timer (vector 0x82) and a per-CPU run queue/current slot (`work N` jobs run on the APs) work; user/kernel threads are still scheduled on the BSP | running user work on every core |
 | Dynamic ELF (`PT_INTERP`, relocations, ASLR) | Blocked — static ET_EXEC only, loaded at its linked `0x40000000` | libc-linked/distro binaries |
 | Kernel-fault recovery | Blocked — kernel-mode faults still panic and halt; only user faults and COW resolution resume | recovering from kernel faults |
 | Quotas / accounting | Basic — capability masks, fixed slot/region/FD pools and a byte quota on the shell VFS (`vfs quota <bytes>`); no per-process byte accounting | resource limits per process |
 | VFS model | Flat hosted table (12 × 8 KiB) + built-in files; no directories, no persistence | real filesystems |
-| Persistent storage | Missing — all in memory / compiled in | NVMe/ATA drivers |
+| Persistent storage | Partial — polled ATA PIO reads one sector (primary channel) and the shell publishes it as `disk0`; no filesystem, no writes, no NVMe | NVMe/ATA drivers, filesystem |
 | In-kernel Blood heap | Partial — a Blood bump allocator over a 512-byte static arena (the `heap` shell self-test) works; kernel objects still come from fixed pools because Blood cannot allocate from a raw pointer | dynamic kernel allocations |
 
 **Next:** a per-CPU run queue fed by a LAPIC timer per AP (the APs currently idle after

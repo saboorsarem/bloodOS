@@ -85,6 +85,12 @@ static inline void outb(u16 port, u8 value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
 
+static inline u16 inw(u16 port) {
+    u16 v;
+    __asm__ volatile("inw %1, %0" : "=a"(v) : "Nd"(port));
+    return v;
+}
+
 static inline u8 inb(u16 port) {
     u8 v;
     __asm__ volatile("inb %1, %0" : "=a"(v) : "Nd"(port));
@@ -165,6 +171,7 @@ static struct idt_ptr idt_global;
 extern void isr_timer(void);
 extern void isr_ipi(void);
 extern void isr_apitimer(void);
+extern void isr_irq14(void);
 extern u8 ap_trampoline[], ap_trampoline_end[];
 extern void isr_syscall(void);
 extern u64 bloodos_exc_table[32];
@@ -540,6 +547,42 @@ static volatile u64 cpu_online[MAX_CPUS];
 static volatile u64 cpu_ticks[MAX_CPUS];
 static volatile u64 cpu_ipis[MAX_CPUS];
 static volatile u64 cpu_idle[MAX_CPUS];
+static volatile u64 cpu_work[MAX_CPUS];
+static volatile u64 cpu_current[MAX_CPUS]; /* 0 idle slot, 1 worker job running */
+struct ap_job {
+    void (*fn)(u64);
+    u64 arg;
+};
+static struct ap_job cpu_rq[MAX_CPUS][4];
+static volatile u64 cpu_rq_head[MAX_CPUS];
+static volatile u64 cpu_rq_tail[MAX_CPUS];
+
+static void ap_job_worker(u64 idx) {
+    volatile u64 sink = idx;
+    (void)sink;
+}
+
+static int cpu_enqueue(u64 idx, void (*fn)(u64), u64 arg) {
+    if (idx == 0 || idx >= MAX_CPUS) return 0;
+    u64 tail = cpu_rq_tail[idx];
+    if (tail - cpu_rq_head[idx] >= 4) return 0;
+    cpu_rq[idx][tail & 3].fn = fn;
+    cpu_rq[idx][tail & 3].arg = arg;
+    __asm__ volatile("" ::: "memory");
+    cpu_rq_tail[idx] = tail + 1;
+    return 1;
+}
+
+u64 bloodos_smp_work(u64 n) {
+    u64 queued = 0;
+    for (u64 k = 0; k < n; k++) {
+        for (u64 attempt = 0; attempt < MAX_CPUS; attempt++) {
+            u64 idx = 1 + ((k + attempt) % (smp_cpu_count > 1 ? smp_cpu_count - 1 : 1));
+            if (cpu_online[idx] && cpu_enqueue(idx, ap_job_worker, idx)) { queued++; break; }
+        }
+    }
+    return queued;
+}
 static u32 cpu_apic_ids[MAX_CPUS];
 static u8 ap_stacks[MAX_CPUS][8192] __attribute__((aligned(16)));
 
@@ -633,6 +676,12 @@ static void ticks_delay(u64 n) {
     while (timer_ticks - s < n) __asm__ volatile("pause");
 }
 
+void bloodos_irq14_isr(void) {
+    (void)inb(0x1F7);          /* clear the drive's interrupt request */
+    outb(0xA0, 0x20);          /* slave PIC EOI */
+    outb(0x20, 0x20);          /* master PIC EOI */
+}
+
 void bloodos_apitimer_isr(void) {
     u64 idx = 0;
     __asm__ volatile("mov %%gs:16, %0" : "=r"(idx));
@@ -648,8 +697,19 @@ void ap_main(u64 idx) {
     wrmsr(0x838, 0x100000); /* initial count */
     __asm__ volatile("sti");
     for (;;) {
-        if (idx < MAX_CPUS) cpu_idle[idx]++;
-        __asm__ volatile("pause");
+        u64 head = cpu_rq_head[idx];
+        u64 tail = cpu_rq_tail[idx];
+        if (head != tail) {
+            struct ap_job j = cpu_rq[idx][head & 3];
+            cpu_rq_head[idx] = head + 1;
+            cpu_current[idx] = 1;
+            j.fn(j.arg);
+            cpu_work[idx]++;
+            cpu_current[idx] = 0;
+        } else {
+            cpu_idle[idx]++;
+            __asm__ volatile("pause");
+        }
     }
 }
 
@@ -748,6 +808,51 @@ u64 bloodos_cpu_online(u64 i) { return i < MAX_CPUS ? cpu_online[i] : 0; }
 u64 bloodos_cpu_ticks(u64 i) { return i < MAX_CPUS ? cpu_ticks[i] : 0; }
 u64 bloodos_cpu_ipis(u64 i) { return i < MAX_CPUS ? cpu_ipis[i] : 0; }
 u64 bloodos_cpu_idle(u64 i) { return i < MAX_CPUS ? cpu_idle[i] : 0; }
+u64 bloodos_cpu_work(u64 i) { return i < MAX_CPUS ? cpu_work[i] : 0; }
+u64 bloodos_cpu_current(u64 i) { return i < MAX_CPUS ? cpu_current[i] : 0; }
+
+/* --- polled ATA PIO on the primary channel: one sector per call ------------ */
+
+static spinlock_t disk_lock = SPIN_INIT;
+
+static int ata_wait(u8 want_drq) {
+    for (u64 i = 0; i < 2000000; i++) {
+        u8 st = inb(0x1F7);
+        if (st & 0x80) continue;          /* busy */
+        if (st & 0x01) return 1;          /* error */
+        if (want_drq == 0) return 0;
+        if (st & 0x08) return 0;          /* data request */
+    }
+    return 1;
+}
+
+u64 bloodos_disk_read(u64 lba, u8 *out, u64 cap) {
+    if (out == 0 || cap < 512 || lba > 0x0FFFFFFFULL) return (u64)-1;
+    u64 lockf;
+    spin_lock_irqsave(&disk_lock, &lockf);
+    u64 rc = 0;
+    if (ata_wait(0)) rc = (u64)-1;
+    else {
+    outb(0x1F6, (u8)(0xE0 | ((lba >> 24) & 0x0F)));
+    outb(0x1F2, 1);
+    outb(0x1F3, (u8)(lba & 0xFF));
+    outb(0x1F4, (u8)((lba >> 8) & 0xFF));
+    outb(0x1F5, (u8)((lba >> 16) & 0xFF));
+    outb(0x1F7, 0x20);                    /* READ SECTORS */
+    for (int i = 0; i < 4; i++) (void)inb(0x3F6);
+    if (ata_wait(1)) rc = (u64)-1;
+    else {
+        for (u64 i = 0; i < 256; i++) {
+            u16 w = inw(0x1F0);
+            out[2 * i] = (u8)(w & 0xFF);
+            out[2 * i + 1] = (u8)(w >> 8);
+        }
+        rc = 512;
+    }
+    }
+    spin_unlock_irqrestore(&disk_lock, lockf);
+    return rc;
+}
 
 static void initrd_publish(void) {
     hfile_count = 0;
@@ -1656,6 +1761,7 @@ static void timer_init(void) {
     idt_set_gate_attr(0x80, isr_syscall, 0xEE); /* DPL3 interrupt gate: int 0x80 */
     idt_set_gate(0x81, isr_ipi);               /* SMP TLB-shootdown IPI */
     idt_set_gate(0x82, isr_apitimer);          /* per-CPU LAPIC timer on the APs */
+    idt_set_gate(0x2E, isr_irq14);             /* primary IDE IRQ: ack and ignore */
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
     idtr.base = (u64)&idt[0];

@@ -93,6 +93,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **In-kernel Blood heap:** a bump allocator over a 512-byte static arena
     (`heap` shell command) with alloc/store/load self-test and an oversized-request
     rejection; kernel tables still use fixed pools.
+  - **Per-CPU run queue:** each CPU has its own run queue/current slot; `work N`
+    enqueues jobs on the APs, which execute them in `ap_main` and count them in
+    `cpus` (`work N`).
+  - **Polled ATA PIO read path:** `disk [lba]` reads a sector from the primary IDE
+    channel (IRQ14 handled) and publishes it as `disk0` in the hosted VFS; the QEMU
+    test attaches a raw disk image and asserts the file content.
   - **VFS quota + directories:** `vfs quota <bytes>` caps total stored bytes
     (writes over the cap fail with `vfs: quota exceeded`), paths must resolve their
     parent directory, and `vfs list` reports `used/cap` bytes.

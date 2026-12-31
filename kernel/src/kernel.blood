@@ -28,6 +28,9 @@ extern service Console {
     fn cpu_ticks(i: u64) -> u64 = "bloodos_cpu_ticks"
     fn cpu_ipis(i: u64) -> u64 = "bloodos_cpu_ipis"
     fn cpu_idle(i: u64) -> u64 = "bloodos_cpu_idle"
+    fn cpu_work(i: u64) -> u64 = "bloodos_cpu_work"
+    fn smp_work(n: u64) -> u64 = "bloodos_smp_work"
+    fn disk_read(lba: u64, out: [u8]) -> u64 = "bloodos_disk_read"
     fn wait_pid(pid: u64) -> u64 = "bloodos_wait_pid"
 }
 
@@ -522,6 +525,33 @@ fn heap_command(mut h: KHeap) needs { Console } {
     }
 }
 
+fn disk_command(line: [u8; 96], len: u64) needs { Console } {
+    let lba = parse_u64(token_buff(line, len, 1))
+    if lba == 999999 { lba = 0 }
+    let buf: [u8; 512] = [0; 512]
+    let n = Console.disk_read(lba, buf[0..512])
+    if n < 512 {
+        out("disk: ATA read failed (no drive attached?)\n")
+        return
+    }
+    let end: u64 = 0
+    let stop = false
+    while end < 64 && !stop {
+        let b = buf[end]
+        if b == 0 || b == 10 { stop = true } else { end += 1 }
+    }
+    out("disk: lba ")
+    out_u64(lba)
+    out(" = ")
+    let _ = Console.write(buf[0..end])
+    out("\n")
+    let nm: [u8; 5] = [100, 105, 115, 107, 48]
+    let _ = Console.publish(nm[0..5], buf[0..end])
+    out("disk: published as disk0 (")
+    out_u64(end)
+    out(" bytes)\n")
+}
+
 // --- shell ----------------------------------------------------------------
 
 fn print_help() needs { Console } {
@@ -712,11 +742,25 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
             out_u64(Console.cpu_ticks(i))
             out(" idle ")
             out_u64(Console.cpu_idle(i))
+            out(" work ")
+            out_u64(Console.cpu_work(i))
             out(" ipis ")
             out_u64(Console.cpu_ipis(i))
             out("\n")
             i += 1
         }
+    } else if same_token(line, t0, "work") {
+        let n = parse_u64(token_buff(line, len, 1))
+        if n == 999999 || n == 0 || n > 32 {
+            out("usage: work <1..32>\n")
+        } else {
+            let q = Console.smp_work(n)
+            out("work: queued ")
+            out_u64(q)
+            out(" job(s) on APs\n")
+        }
+    } else if same_token(line, t0, "disk") {
+        disk_command(line, len)
     } else if same_token(line, t0, "panic") {
         out("triggering invalid opcode (#UD) -> exception handler\n")
         Console.panic()
