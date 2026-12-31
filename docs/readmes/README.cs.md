@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  **Etapový projekt operačního systému napsaný v Blood.**<br>
+  <strong>Etapový projekt operačního systému napsaný v Blood.</strong><br>
   CLI a knihovní vrstva v uživatelském prostoru v čistém Blood a bootovatelný obraz jádra x86-64 s procesy ring 3, COW fork, statickým ELF64 loaderem, VFS v paměti a SMP bring-up.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## Jazyk
 
-<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <strong>Čeština</strong> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
+[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [**Čeština**](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="Sledujte mě na X"></a>
@@ -154,6 +154,14 @@ cpu 1 online 1 ticks 0 idle ... ipis ...
 
 ## Shell jádra
 
+<p align="center">
+  <img src="../screenshots/kernel-shell.png" alt="Shell jádra bloodOS v QEMU: výstup help a výzva bloodOS> na COM1" width="100%">
+</p>
+
+<p align="center">
+  <sub>Sériová konzole QEMU — výstup <code>help</code> a výzva <code>bloodOS&gt;</code> na COM1.</sub>
+</p>
+
 Shell jádra čte řádky z COM1. Spusťte `help` pro úplný seznam příkazů.
 
 | Příkaz | Popis |
@@ -274,6 +282,7 @@ docs/
   SYSCALLS.md            Host calls used today and syscall-layer coverage
   BUGS.md                Known limitations and rough edges
   launch/                Launch notes and drafts
+  screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
 GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked

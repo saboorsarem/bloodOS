@@ -212,6 +212,14 @@ operations, COW fork, bidirectional VFS, churn, SMP online/IPIs, kernel panic).
 
 The kernel shell reads lines from COM1. Run `help` for the full command list.
 
+<p align="center">
+  <img src="docs/screenshots/kernel-shell.png" alt="bloodOS kernel shell in QEMU: help output and the bloodOS> prompt on COM1" width="100%">
+</p>
+
+<p align="center">
+  <sub>QEMU serial console — <code>help</code> output and the <code>bloodOS&gt;</code> prompt on COM1.</sub>
+</p>
+
 | Command | Description |
 |---|---|
 | `help` | Print the shell command list. |
@@ -332,6 +340,7 @@ docs/
   SYSCALLS.md            Host calls used today and syscall-layer coverage
   BUGS.md                Known limitations and rough edges
   launch/                Launch notes and drafts
+  screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
 GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked

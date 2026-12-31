@@ -16,6 +16,8 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Documentation
 
+- Added a QEMU kernel-shell screenshot (`docs/screenshots/kernel-shell.png`) to the
+  Kernel shell section of `README.md` and all 23 localized READMEs.
 - Added a refined logo suite under `assets/`: a sculpted droplet/power-symbol mark
   (`logo-mark.svg`), transparent light/dark lockups (`logo-light.svg`,
   `logo-dark.svg`, `logo.svg`), PNG exports, and a 1280×640 repository cover

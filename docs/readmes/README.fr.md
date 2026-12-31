@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  **Un projet de système d'exploitation par phases écrit en Blood.**<br>
+  <strong>Un projet de système d'exploitation par phases écrit en Blood.</strong><br>
   Une CLI et une couche de bibliothèque en espace utilisateur en Blood pur, ainsi qu'une image de noyau x86-64 amorçable avec processus en anneau 3, fork COW, un chargeur ELF64 statique, un VFS en mémoire et la mise en route SMP.
 </p>
 
@@ -24,7 +24,7 @@
 
 ## Langue
 
-<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <strong>Français</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
+[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [**Français**](README.fr.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="Me suivre sur X"></a>
@@ -154,6 +154,14 @@ cpu 1 online 1 ticks 0 idle ... ipis ...
 
 ## Shell du noyau
 
+<p align="center">
+  <img src="../screenshots/kernel-shell.png" alt="Shell du noyau bloodOS dans QEMU : sortie de help et invite bloodOS> sur COM1" width="100%">
+</p>
+
+<p align="center">
+  <sub>Console série QEMU — sortie de <code>help</code> et invite <code>bloodOS&gt;</code> sur COM1.</sub>
+</p>
+
 Le shell du noyau lit des lignes depuis COM1. Exécutez `help` pour la liste complète des commandes.
 
 | Commande | Description |
@@ -274,6 +282,7 @@ docs/
   SYSCALLS.md            Host calls used today and syscall-layer coverage
   BUGS.md                Known limitations and rough edges
   launch/                Launch notes and drafts
+  screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
 GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked

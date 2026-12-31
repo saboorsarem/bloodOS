@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  **一个用 Blood 编写的分阶段操作系统项目。**<br>
+  <strong>一个用 Blood 编写的分阶段操作系统项目。</strong><br>
   纯 Blood 的用户态 CLI 与库层，以及可启动的 x86-64 内核镜像，支持 ring 3 进程、COW fork、静态 ELF64 加载器、内存 VFS 与 SMP 启动。
 </p>
 
@@ -24,7 +24,7 @@
 
 ## 语言
 
-<a href="../../README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a> · <a href="README.ru.md">Русский</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.cs.md">Čeština</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.th.md">ไทย</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.he.md">עברית</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.hu.md">Magyar</a> · <a href="README.prs.md">دری</a>
+[English](../../README.md) · [Español](README.es.md) · [Português](README.pt.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [**简体中文**](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Čeština](README.cs.md) · [Bahasa Indonesia](README.id.md) · [Bahasa Melayu](README.ms.md) · [ไทย](README.th.md) · [हिन्दी](README.hi.md) · [עברית](README.he.md) · [Tiếng Việt](README.vi.md) · [Türkçe](README.tr.md) · [Magyar](README.hu.md) · [دری](README.prs.md)
 
 <p align="center">
   <a href="https://x.com/saborsarem"><img src="../../assets/badges/x-follow-us.svg" alt="在 X 上关注我"></a>
@@ -154,6 +154,14 @@ cpu 1 online 1 ticks 0 idle ... ipis ...
 
 ## 内核 Shell
 
+<p align="center">
+  <img src="../screenshots/kernel-shell.png" alt="QEMU 中的 bloodOS 内核 Shell：help 输出与 COM1 上的 bloodOS> 提示符" width="100%">
+</p>
+
+<p align="center">
+  <sub>QEMU 串口控制台 — <code>help</code> 输出与 COM1 上的 <code>bloodOS&gt;</code> 提示符。</sub>
+</p>
+
 内核 shell 从 COM1 读取行。运行 `help` 查看完整命令列表。
 
 | 命令 | 描述 |
@@ -274,6 +282,7 @@ docs/
   SYSCALLS.md            Host calls used today and syscall-layer coverage
   BUGS.md                Known limitations and rough edges
   launch/                Launch notes and drafts
+  screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
 GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
