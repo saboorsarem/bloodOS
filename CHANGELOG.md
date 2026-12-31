@@ -4,11 +4,18 @@ All notable changes to bloodOS are recorded here. The project follows a phased p
 described in [docs/ROADMAP.md](docs/ROADMAP.md); versions below v1.0.0 are
 **experimental** and carry no stability promise.
 
-## [Unreleased] — Phase 1 (in progress)
+## [Unreleased] — Phase 1 and kernel bring-up
 
-Phase 1 adds the pure-Blood userspace core and testable kernel-adjacent prototypes.
-**Still not a kernel and not bootable.** The public version and v0.1.0 release remain
-Phase 0; nothing here is released or tagged until approved.
+This section tracks the pure-Blood userspace core, kernel-adjacent prototypes and the
+bootable x86-64 kernel image developed on `main`. Nothing here is tagged or released
+yet; version 0.1.0 remains the Phase 0 baseline.
+
+### Documentation
+
+- Added the `assets/` logo suite (`logo.svg`, `logo-mark.svg`, PNG exports and a
+  1280×640 `social-preview.png`) and rewrote `README.md` around the current state:
+  overview, userspace and kernel capabilities, quick start, kernel shell and `run N`
+  demos, CLI reference, repository layout, testing/CI, roadmap and limitations.
 
 ### Added
 
