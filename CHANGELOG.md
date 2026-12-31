@@ -33,6 +33,21 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **Linear framebuffer console and PS/2 keyboard:**
+  - `boot/shim.c`: framebuffer taken from the multiboot info when present,
+    otherwise Bochs VBE (1024×768×32) with the aperture read from PCI BAR0; the
+    kernel reports `[fb] linear framebuffer <addr> <w>x<h> <pitch>` on COM1.
+  - `boot/shim.c`: a built-in 5×7 bitmap font renders the console (wrapping and
+    scrolling) so the banner and shell appear on screen; COM1 stays primary.
+  - `boot/shim.c` + `boot/boot.S`: PS/2 keyboard driver (i8042 port 0x60, IRQ1
+    on IDT vector 0x21) that decodes scancode set 1 and feeds the shell's ring.
+  - `boot/boot.S`: `pml4_table` and `pdpt_table` are now separate pages and a
+    `pdpt[3]` window maps the 3–4 GiB MMIO range (framebuffer) in kernel and
+    user address spaces.
+  - `scripts/run-kbd-test.sh`: QEMU monitor `sendkey` types `help` (no serial
+    input) and asserts the shell answered, then a `screendump` asserts the
+    framebuffer console has ink. `scripts/run-qemu.sh` asserts the `[fb]` line.
+
 - **Bootable multiprocessing kernel image (Phases 2–3, in progress):**
   - `boot/boot.S` + `boot/shim.c` + `boot/linker.ld`: multiboot entry, x86-64
     long-mode trampoline, COM1 serial, QEMU exit, IDT (vectors 0-31 exception stubs +

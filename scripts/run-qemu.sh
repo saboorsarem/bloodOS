@@ -160,6 +160,12 @@ need() {
 need "Hello from bloodOS!"
 need "commands:"
 need "phase-3 multiprocessing image"
+# linear framebuffer: the kernel reports the mode it found on the serial console
+if ! grep -Eq '\[fb\] linear framebuffer [0-9a-f]{16} [0-9a-f]{4}x[0-9a-f]{4}' "$LOG"; then
+  echo "FAIL: no linear framebuffer was detected" >&2
+  exit 1
+fi
+
 need "PIT timer on IDT vector 32"
 need "round-robin every 5 timer ticks (preemptive)"
 need "IDT vectors 0-31 installed; user faults kill the process"

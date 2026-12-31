@@ -91,6 +91,10 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 
 - **Boot and shell** — GRUB multiboot ISO → 32→64-bit long-mode trampoline → Blood kernel entry;
   COM1 serial shell with in-kernel command dispatch.
+- **Framebuffer console and PS/2 keyboard** — the kernel takes the linear framebuffer from the
+  multiboot info (GRUB/UEFI) or programs Bochs VBE for 1024×768×32, and mirrors the whole
+  console onto it through a built-in 5×7 font; IRQ1 on vector 0x21 decodes PS/2 scancodes into
+  the shell's input ring, so `help` can be typed on a real keyboard. COM1 stays the primary console.
 - **Timer and preemptive scheduler** — PIT at 100 Hz on IDT vector 32; round-robin scheduling
   every 5 ticks across kernel threads and ring-3 processes.
 - **Exceptions and fault isolation** — IDT vectors 0–31 print vector, name, error code and RIP

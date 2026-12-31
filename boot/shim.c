@@ -106,6 +106,244 @@ static inline void outl(u16 port, u32 value) {
     __asm__ volatile("outl %0, %1" : : "a"(value), "Nd"(port));
 }
 
+static void serial_putc(char c);
+u64 bloodos_serial_write(const u8 *ptr, u64 len);
+
+static inline u32 inl(u16 port) {
+    u32 v;
+    __asm__ volatile("inl %1, %0" : "=a"(v) : "Nd"(port));
+    return v;
+}
+
+static u32 pci_read32(u8 bus, u8 dev, u8 fn, u8 off) {
+    outl(0xCF8, 0x80000000u | ((u32)bus << 16) | ((u32)dev << 11) | ((u32)fn << 8) | (off & 0xFC));
+    return inl(0xCFC);
+}
+
+/* --- linear framebuffer console ------------------------------------------- */
+/* The framebuffer facts come from the multiboot info the bootloader hands us;
+ * when the loader did not set one up (QEMU -kernel boots) we ask the Bochs VBE
+ * interface of the standard VGA adapter for a 32-bpp linear mode. */
+
+extern u64 fb_pd_table[512];
+
+static u64 fb_base = 0;
+static u32 fb_pitch = 0, fb_w = 0, fb_h = 0;
+static u32 fb_cols = 0, fb_rows = 0, fb_cx = 0, fb_cy = 0;
+
+static const u32 fb_fg = 0x00E8E8E8;
+static const u32 fb_bg = 0x00101418;
+
+static const u8 fb_font[95][7] = {
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, }, /* 32 */
+    { 0x10, 0x10, 0x10, 0x10, 0x10, 0x00, 0x10, }, /* 33 */
+    { 0x28, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, }, /* 34 */
+    { 0x28, 0x28, 0x7C, 0x28, 0x7C, 0x28, 0x28, }, /* 35 */
+    { 0x10, 0x3C, 0x50, 0x38, 0x14, 0x78, 0x10, }, /* 36 */
+    { 0x64, 0x64, 0x08, 0x10, 0x20, 0x4C, 0x4C, }, /* 37 */
+    { 0x30, 0x48, 0x50, 0x20, 0x54, 0x48, 0x34, }, /* 38 */
+    { 0x10, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, }, /* 39 */
+    { 0x08, 0x10, 0x20, 0x20, 0x20, 0x10, 0x08, }, /* 40 */
+    { 0x20, 0x10, 0x08, 0x08, 0x08, 0x10, 0x20, }, /* 41 */
+    { 0x00, 0x54, 0x38, 0x7C, 0x38, 0x54, 0x00, }, /* 42 */
+    { 0x00, 0x10, 0x10, 0x7C, 0x10, 0x10, 0x00, }, /* 43 */
+    { 0x00, 0x00, 0x00, 0x00, 0x18, 0x10, 0x20, }, /* 44 */
+    { 0x00, 0x00, 0x00, 0x7C, 0x00, 0x00, 0x00, }, /* 45 */
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x30, }, /* 46 */
+    { 0x04, 0x08, 0x08, 0x10, 0x20, 0x20, 0x40, }, /* 47 */
+    { 0x38, 0x44, 0x4C, 0x54, 0x64, 0x44, 0x38, }, /* 48 */
+    { 0x10, 0x30, 0x10, 0x10, 0x10, 0x10, 0x38, }, /* 49 */
+    { 0x38, 0x44, 0x04, 0x08, 0x10, 0x20, 0x7C, }, /* 50 */
+    { 0x7C, 0x08, 0x10, 0x08, 0x04, 0x44, 0x38, }, /* 51 */
+    { 0x08, 0x18, 0x28, 0x48, 0x7C, 0x08, 0x08, }, /* 52 */
+    { 0x7C, 0x40, 0x78, 0x04, 0x04, 0x44, 0x38, }, /* 53 */
+    { 0x18, 0x20, 0x40, 0x78, 0x44, 0x44, 0x38, }, /* 54 */
+    { 0x7C, 0x04, 0x08, 0x10, 0x20, 0x20, 0x20, }, /* 55 */
+    { 0x38, 0x44, 0x44, 0x38, 0x44, 0x44, 0x38, }, /* 56 */
+    { 0x38, 0x44, 0x44, 0x3C, 0x04, 0x08, 0x30, }, /* 57 */
+    { 0x00, 0x30, 0x30, 0x00, 0x30, 0x30, 0x00, }, /* 58 */
+    { 0x00, 0x30, 0x30, 0x00, 0x30, 0x10, 0x20, }, /* 59 */
+    { 0x08, 0x10, 0x20, 0x40, 0x20, 0x10, 0x08, }, /* 60 */
+    { 0x00, 0x00, 0x7C, 0x00, 0x7C, 0x00, 0x00, }, /* 61 */
+    { 0x20, 0x10, 0x08, 0x04, 0x08, 0x10, 0x20, }, /* 62 */
+    { 0x38, 0x44, 0x04, 0x08, 0x10, 0x00, 0x10, }, /* 63 */
+    { 0x38, 0x44, 0x5C, 0x54, 0x5C, 0x40, 0x38, }, /* 64 */
+    { 0x38, 0x44, 0x44, 0x7C, 0x44, 0x44, 0x44, }, /* 65 */
+    { 0x78, 0x44, 0x44, 0x78, 0x44, 0x44, 0x78, }, /* 66 */
+    { 0x38, 0x44, 0x40, 0x40, 0x40, 0x44, 0x38, }, /* 67 */
+    { 0x70, 0x48, 0x44, 0x44, 0x44, 0x48, 0x70, }, /* 68 */
+    { 0x7C, 0x40, 0x40, 0x78, 0x40, 0x40, 0x7C, }, /* 69 */
+    { 0x7C, 0x40, 0x40, 0x78, 0x40, 0x40, 0x40, }, /* 70 */
+    { 0x38, 0x44, 0x40, 0x5C, 0x44, 0x44, 0x38, }, /* 71 */
+    { 0x44, 0x44, 0x44, 0x7C, 0x44, 0x44, 0x44, }, /* 72 */
+    { 0x38, 0x10, 0x10, 0x10, 0x10, 0x10, 0x38, }, /* 73 */
+    { 0x1C, 0x08, 0x08, 0x08, 0x08, 0x48, 0x30, }, /* 74 */
+    { 0x44, 0x48, 0x50, 0x60, 0x50, 0x48, 0x44, }, /* 75 */
+    { 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x7C, }, /* 76 */
+    { 0x44, 0x6C, 0x54, 0x54, 0x44, 0x44, 0x44, }, /* 77 */
+    { 0x44, 0x64, 0x54, 0x54, 0x4C, 0x44, 0x44, }, /* 78 */
+    { 0x38, 0x44, 0x44, 0x44, 0x44, 0x44, 0x38, }, /* 79 */
+    { 0x78, 0x44, 0x44, 0x78, 0x40, 0x40, 0x40, }, /* 80 */
+    { 0x38, 0x44, 0x44, 0x44, 0x54, 0x48, 0x34, }, /* 81 */
+    { 0x78, 0x44, 0x44, 0x78, 0x50, 0x48, 0x44, }, /* 82 */
+    { 0x3C, 0x40, 0x40, 0x38, 0x04, 0x04, 0x78, }, /* 83 */
+    { 0x7C, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, }, /* 84 */
+    { 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x38, }, /* 85 */
+    { 0x44, 0x44, 0x44, 0x44, 0x44, 0x28, 0x10, }, /* 86 */
+    { 0x44, 0x44, 0x44, 0x54, 0x54, 0x54, 0x28, }, /* 87 */
+    { 0x44, 0x44, 0x28, 0x10, 0x28, 0x44, 0x44, }, /* 88 */
+    { 0x44, 0x44, 0x28, 0x10, 0x10, 0x10, 0x10, }, /* 89 */
+    { 0x7C, 0x04, 0x08, 0x10, 0x20, 0x40, 0x7C, }, /* 90 */
+    { 0x38, 0x20, 0x20, 0x20, 0x20, 0x20, 0x38, }, /* 91 */
+    { 0x40, 0x20, 0x20, 0x10, 0x08, 0x08, 0x04, }, /* 92 */
+    { 0x38, 0x08, 0x08, 0x08, 0x08, 0x08, 0x38, }, /* 93 */
+    { 0x10, 0x28, 0x44, 0x00, 0x00, 0x00, 0x00, }, /* 94 */
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7C, }, /* 95 */
+    { 0x20, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, }, /* 96 */
+    { 0x00, 0x00, 0x38, 0x04, 0x3C, 0x44, 0x3C, }, /* 97 */
+    { 0x40, 0x40, 0x78, 0x44, 0x44, 0x44, 0x78, }, /* 98 */
+    { 0x00, 0x00, 0x38, 0x40, 0x40, 0x44, 0x38, }, /* 99 */
+    { 0x04, 0x04, 0x3C, 0x44, 0x44, 0x44, 0x3C, }, /* 100 */
+    { 0x00, 0x00, 0x38, 0x44, 0x7C, 0x40, 0x38, }, /* 101 */
+    { 0x18, 0x24, 0x20, 0x70, 0x20, 0x20, 0x20, }, /* 102 */
+    { 0x00, 0x3C, 0x44, 0x44, 0x3C, 0x04, 0x38, }, /* 103 */
+    { 0x40, 0x40, 0x78, 0x44, 0x44, 0x44, 0x44, }, /* 104 */
+    { 0x10, 0x00, 0x30, 0x10, 0x10, 0x10, 0x38, }, /* 105 */
+    { 0x08, 0x00, 0x18, 0x08, 0x08, 0x48, 0x30, }, /* 106 */
+    { 0x40, 0x40, 0x48, 0x50, 0x60, 0x50, 0x48, }, /* 107 */
+    { 0x30, 0x10, 0x10, 0x10, 0x10, 0x10, 0x38, }, /* 108 */
+    { 0x00, 0x00, 0x68, 0x54, 0x54, 0x54, 0x54, }, /* 109 */
+    { 0x00, 0x00, 0x78, 0x44, 0x44, 0x44, 0x44, }, /* 110 */
+    { 0x00, 0x00, 0x38, 0x44, 0x44, 0x44, 0x38, }, /* 111 */
+    { 0x00, 0x78, 0x44, 0x44, 0x78, 0x40, 0x40, }, /* 112 */
+    { 0x00, 0x3C, 0x44, 0x44, 0x3C, 0x04, 0x04, }, /* 113 */
+    { 0x00, 0x00, 0x58, 0x64, 0x40, 0x40, 0x40, }, /* 114 */
+    { 0x00, 0x00, 0x3C, 0x40, 0x38, 0x04, 0x78, }, /* 115 */
+    { 0x20, 0x20, 0x70, 0x20, 0x20, 0x24, 0x18, }, /* 116 */
+    { 0x00, 0x00, 0x44, 0x44, 0x44, 0x4C, 0x34, }, /* 117 */
+    { 0x00, 0x00, 0x44, 0x44, 0x44, 0x28, 0x10, }, /* 118 */
+    { 0x00, 0x00, 0x44, 0x54, 0x54, 0x54, 0x28, }, /* 119 */
+    { 0x00, 0x00, 0x44, 0x28, 0x10, 0x28, 0x44, }, /* 120 */
+    { 0x00, 0x44, 0x44, 0x44, 0x3C, 0x04, 0x38, }, /* 121 */
+    { 0x00, 0x00, 0x7C, 0x08, 0x10, 0x20, 0x7C, }, /* 122 */
+    { 0x08, 0x10, 0x10, 0x20, 0x10, 0x10, 0x08, }, /* 123 */
+    { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, }, /* 124 */
+    { 0x20, 0x10, 0x10, 0x08, 0x10, 0x10, 0x20, }, /* 125 */
+    { 0x00, 0x00, 0x20, 0x54, 0x08, 0x00, 0x00, }, /* 126 */
+};
+
+static void fb_fill(u32 x, u32 y, u32 w, u32 h, u32 color) {
+    for (u32 yy = y; yy < y + h && yy < fb_h; yy++) {
+        volatile u32 *row = (volatile u32 *)(fb_base + (u64)yy * fb_pitch);
+        for (u32 xx = x; xx < x + w && xx < fb_w; xx++) row[xx] = color;
+    }
+}
+
+static void fb_scroll(void) {
+    u32 line = 8 * fb_pitch;
+    u64 total = (u64)fb_rows * line;
+    volatile u8 *dst = (volatile u8 *)fb_base;
+    for (u64 i = 0; i < total; i++) dst[i] = dst[i + line];
+    fb_fill(0, (fb_rows - 1) * 8, fb_cols * 8, 8, fb_bg);
+}
+
+static void fb_putc(char ch) {
+    if (fb_base == 0) return;
+    if (ch == '\r') { fb_cx = 0; return; }
+    if (ch == '\n') {
+        fb_cx = 0;
+        fb_cy++;
+        if (fb_cy >= fb_rows) { fb_cy = fb_rows - 1; fb_scroll(); }
+        return;
+    }
+    if (ch < 32 || ch > 126) return;
+    const u8 *glyph = fb_font[ch - 32];
+    u32 ox = fb_cx * 8, oy = fb_cy * 8;
+    fb_fill(ox, oy, 8, 8, fb_bg);
+    for (u32 row = 0; row < 7; row++) {
+        u8 bits = glyph[row];
+        for (u32 col = 0; col < 5; col++) {
+            if ((bits & (0x80 >> (col + 1))) != 0) fb_fill(ox + col, oy + row, 1, 1, fb_fg);
+        }
+    }
+    fb_cx++;
+    if (fb_cx >= fb_cols) {
+        fb_cx = 0;
+        fb_cy++;
+        if (fb_cy >= fb_rows) { fb_cy = fb_rows - 1; fb_scroll(); }
+    }
+}
+
+/* Map the 2 MiB pages covering the framebuffer into the kernel identity map. */
+static void fb_map(u64 base, u64 size) {
+    for (u64 a = base & ~0x1FFFFFULL; a < base + size; a += 0x200000) {
+        fb_pd_table[(a >> 21) & 511] = a | 0x83; /* present | writable | huge */
+    }
+}
+
+static int fb_init(u64 base, u32 pitch, u32 w, u32 h, u32 bpp) {
+    if (base == 0 || w == 0 || h == 0 || bpp != 32) return 0;
+    fb_map(base, (u64)pitch * h);
+    fb_base = base;
+    fb_pitch = pitch;
+    fb_w = w;
+    fb_h = h;
+    fb_cols = w / 8;
+    fb_rows = h / 8;
+    if (fb_cols == 0 || fb_rows == 0) { fb_base = 0; return 0; }
+    fb_cx = 0;
+    fb_cy = 0;
+    fb_fill(0, 0, fb_cols * 8, fb_rows * 8, fb_bg);
+    return 1;
+}
+
+/* Bochs/QEMU stdvga linear framebuffer, used when the loader gave us none. */
+static int fb_vbe_setup(void) {
+    outw(0x1CE, 0x04); outw(0x1CF, 0x00);      /* disable while reprogramming */
+    outw(0x1CE, 0x01); outw(0x1CF, 1024);      /* x resolution */
+    outw(0x1CE, 0x02); outw(0x1CF, 768);       /* y resolution */
+    outw(0x1CE, 0x03); outw(0x1CF, 32);        /* bits per pixel */
+    outw(0x1CE, 0x06); outw(0x1CF, 1024);      /* virtual width */
+    outw(0x1CE, 0x07); outw(0x1CF, 768);       /* virtual height */
+    outw(0x1CE, 0x04); outw(0x1CF, 0x41);      /* enabled | linear framebuffer */
+    u64 addr = (u64)(pci_read32(0, 2, 0, 0x10) & ~0xFu);
+    if (addr == 0) return 0;
+    return fb_init(addr, 1024 * 4, 1024, 768, 32);
+}
+
+static void fb_boot(u64 multiboot_info, u64 multiboot_magic) {
+    if (multiboot_magic == 0x2BADB002ULL && multiboot_info != 0) {
+        volatile u32 *info = (volatile u32 *)multiboot_info;
+        if ((info[0] & (1u << 12)) != 0) {
+            u64 addr = *(volatile u64 *)(multiboot_info + 88);
+            u32 pitch = *(volatile u32 *)(multiboot_info + 96);
+            u32 w = *(volatile u32 *)(multiboot_info + 100);
+            u32 h = *(volatile u32 *)(multiboot_info + 104);
+            u32 bpp = *(volatile u8 *)(multiboot_info + 108);
+            u32 type = *(volatile u8 *)(multiboot_info + 109);
+            if (type == 1 && fb_init(addr, pitch, w, h, bpp)) return;
+        }
+    }
+    fb_vbe_setup();
+}
+
+static void fb_report(void) {
+    const char *hex = "0123456789abcdef";
+    if (fb_base == 0) {
+        bloodos_serial_write((const u8 *)"[fb] no linear framebuffer\n", 28);
+        return;
+    }
+    bloodos_serial_write((const u8 *)"[fb] linear framebuffer ", 24);
+    for (int i = 15; i >= 0; i--) serial_putc(hex[(fb_base >> (i * 4)) & 0xF]);
+    serial_putc(' ');
+    for (int i = 3; i >= 0; i--) serial_putc(hex[(fb_w >> (i * 4)) & 0xF]);
+    serial_putc('x');
+    for (int i = 3; i >= 0; i--) serial_putc(hex[(fb_h >> (i * 4)) & 0xF]);
+    serial_putc(' ');
+    for (int i = 7; i >= 0; i--) serial_putc(hex[(fb_pitch >> (i * 4)) & 0xF]);
+    serial_putc('\n');
+}
+
 /* --- serial console (COM1) ------------------------------------------------ */
 
 static void serial_init(void) {
@@ -118,9 +356,12 @@ static void serial_init(void) {
     outb(0x3F8 + 4, 0x0B);
 }
 
+static void fb_putc(char ch);
+
 static void serial_putc(char c) {
     while ((inb(0x3F8 + 5) & 0x20) == 0) { }
     outb(0x3F8, (u8)c);
+    fb_putc(c);
 }
 
 u64 bloodos_serial_write(const u8 *ptr, u64 len) {
@@ -138,7 +379,39 @@ u64 bloodos_serial_puts(const char *text) {
     return n;
 }
 
+/* --- PS/2 keyboard (port 0x60/0x64, IRQ1 -> vector 0x21) ------------------ */
+static volatile u8 kbd_buf[64];
+static volatile u64 kbd_head = 0, kbd_tail = 0;
+static volatile u64 kbd_keys = 0; /* scancodes seen */
+
+static const char kbd_map[0x3A] = {
+    0, 27, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b',
+    '\t', 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\n',
+    0, 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '`', 0, '\\',
+    'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', 0, '*', 0, ' '
+};
+
+void bloodos_keyboard_isr(void) {
+    u8 sc = inb(0x60);
+    kbd_keys++;
+    if ((sc & 0x80) == 0 && sc < 0x3A) {
+        char ch = kbd_map[sc];
+        if (ch != 0) {
+            u64 next = (kbd_head + 1) % 64;
+            if (next != kbd_tail) { kbd_buf[kbd_head] = (u8)ch; kbd_head = next; }
+        }
+    }
+    outb(0x20, 0x20); /* master PIC EOI */
+}
+
+u64 bloodos_kbd_keys(void) { return kbd_keys; }
+
 i64 bloodos_serial_getc(void) {
+    if (kbd_tail != kbd_head) {
+        u8 ch = kbd_buf[kbd_tail];
+        kbd_tail = (kbd_tail + 1) % 64;
+        return (i64)ch;
+    }
     if ((inb(0x3F8 + 5) & 0x01) == 0) return -1;
     return (i64)inb(0x3F8);
 }
@@ -177,6 +450,7 @@ extern void isr_timer(void);
 extern void isr_ipi(void);
 extern void isr_apitimer(void);
 extern void isr_irq14(void);
+extern void isr_kbd(void);
 extern u8 ap_trampoline[], ap_trampoline_end[];
 extern void isr_syscall(void);
 extern u64 bloodos_exc_table[32];
@@ -1628,6 +1902,7 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         }
         pml4[0] = (u64)pdpt | 0x7;
         pdpt[0] = (u64)pd_table | 0x3;
+        pdpt[3] = (u64)fb_pd_table | 0x3;  /* framebuffer window stays mapped */
         pdpt[1] = (u64)pd | 0x7;
         pd[0] = (u64)pt | 0x7;
         /* copy-on-write: share every page, write-protect it in both processes */
@@ -1801,6 +2076,7 @@ u64 bloodos_spawn_user(u64 prog) {
     }
     pml4[0] = (u64)pdpt | 0x7;      /* user bit so the user region below is reachable */
     pdpt[0] = (u64)pd_table | 0x3;  /* kernel identity map: supervisor only */
+    pdpt[3] = (u64)fb_pd_table | 0x3;  /* framebuffer window stays mapped */
     pdpt[1] = (u64)pd | 0x7;        /* user region at 1 GiB */
     pd[0] = (u64)pt | 0x7;          /* 512 x 4 KiB pages => 2 MiB */
     for (u64 i = 0; i < REGION_PAGES; i++) {
@@ -1939,6 +2215,7 @@ static void timer_init(void) {
     idt_set_gate(0x81, isr_ipi);               /* SMP TLB-shootdown IPI */
     idt_set_gate(0x82, isr_apitimer);          /* per-CPU LAPIC timer on the APs */
     idt_set_gate(0x2E, isr_irq14);             /* primary IDE IRQ: ack and ignore */
+    idt_set_gate(0x21, isr_kbd);               /* PS/2 keyboard IRQ1 */
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
     idtr.base = (u64)&idt[0];
@@ -1951,10 +2228,10 @@ static void timer_init(void) {
 
 /* Called from the boot stub after the long-mode transition. */
 void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
-    (void)multiboot_info;
-    (void)multiboot_magic;
     serial_init();
     bloodos_serial_write((const u8 *)"[boot] long mode, serial online\n", 32);
+    fb_boot(multiboot_info, multiboot_magic);
+    fb_report();
     wrmsr(0xC0000101, (u64)&cpus[0]); /* per-CPU GS before the first timer IRQ */
     timer_init();
     threads_init();

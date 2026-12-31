@@ -61,6 +61,12 @@ jobs:
           set -euo pipefail
           bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
+      - name: Boot in QEMU (PS/2 keyboard + framebuffer console)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-kbd-test.sh
+
       - name: Boot in QEMU (UEFI / OVMF)
         if: always()
         run: |

@@ -208,7 +208,32 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   `fs ls` prints the directory, `fs read <name>` reads a file's sector and prints it,
   `fs write <name> <text>` rewrites that file in place (ATA WRITE SECTORS + cache flush,
   superblock size updated) and `fs mount` publishes every file into the hosted VFS so
-  `vfs list`/`vfs read` see them. File creation and NVMe remain blocked.
+  `vfs list`/`vfs read` see them. File creation remains blocked.
+
+### Framebuffer console and PS/2 keyboard
+
+`bloodos_boot_init` reads the multiboot info the loader passes: when flag bit 12
+is set and the framebuffer is direct RGB at 32 bpp, that address, pitch and
+geometry are used. Otherwise the shim programs the Bochs VBE registers
+(`0x1CE/0x1CF`) for 1024×768×32 and reads the aperture from PCI BAR0 of the VGA
+device (`00:02.0`). The aperture is mapped through a dedicated page directory
+(`pdpt[3]`, the 3–4 GiB window) that every user address space also carries, and
+the kernel reports the mode on COM1:
+
+```
+[fb] linear framebuffer 00000000fd000000 0400x0300 00001000
+```
+
+`serial_putc` mirrors every character to that framebuffer with a built-in 5×7
+font (8×8 cells, wrapping and scrolling), so the banner and the shell appear on
+screen while COM1 stays the primary console.
+
+The keyboard driver is plain port I/O: IRQ1 is unmasked by `pic_remap`, a gate
+is installed on vector 0x21, the ISR reads the scancode from port 0x60, decodes
+set 1 into ASCII and pushes it into a 64-byte ring; `bloodos_serial_getc` drains
+that ring before falling back to COM1. `scripts/run-kbd-test.sh` drives it with
+QEMU's monitor `sendkey` (no serial input) and checks that the shell answered,
+then dumps the screen to assert the framebuffer console has ink.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `work N`, `disk`, `fs ls|read|mount`, `heap`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,

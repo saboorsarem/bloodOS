@@ -22,12 +22,16 @@ stack_top:
 .align 4096
 .global pml4_table
 pml4_table:
+    .skip 4096
 .global pdpt_table
 pdpt_table:
     .skip 4096
 .global pd_table
 pd_table:
     .skip 4096
+.global fb_pd_table
+fb_pd_table:
+    .skip 4096   /* 2 MiB pages for the framebuffer window (pdpt[3]) */
 
 .align 16
 tls_block:
@@ -94,6 +98,9 @@ _start:
     mov $pd_table, %eax
     or $0x3, %eax
     mov %eax, pdpt_table
+    mov $fb_pd_table, %eax
+    or $0x3, %eax
+    mov %eax, pdpt_table + 24      /* pdpt[3]: 3-4 GiB, MMIO framebuffer */
 
     mov $pml4_table, %eax
     mov %eax, %cr3
@@ -334,6 +341,29 @@ bloodos_thread_trampoline:
 /* int 0x80 from ring 3. CPU switches to TSS.rsp0 and pushes SS,RSP,RFLAGS,CS,RIP.
  * Push a synthetic error code + vector, save all GPRs, call the C dispatcher
  * with a pointer to the frame, then restore and iretq. */
+.global isr_kbd
+isr_kbd:
+    push %rax
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    call bloodos_keyboard_isr
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rax
+    iretq
+
 .global isr_irq14
 isr_irq14:
     push %rax
