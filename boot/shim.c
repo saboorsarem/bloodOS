@@ -94,17 +94,124 @@ static struct idt_entry idt[256];
 static volatile u64 timer_ticks = 0;
 
 extern void isr_timer(void);
+extern void isr_syscall(void);
 extern u64 bloodos_exc_table[32];
 
-static void idt_set_gate(u8 vec, void (*handler)(void)) {
+static void idt_set_gate_attr(u8 vec, void (*handler)(void), u8 attr) {
     u64 addr = (u64)handler;
     idt[vec].offset_low = (u16)(addr & 0xFFFF);
     idt[vec].selector = 0x08;
     idt[vec].ist = 0;
-    idt[vec].attr = 0x8E; /* present, ring 0, 64-bit interrupt gate */
+    idt[vec].attr = attr;
     idt[vec].offset_mid = (u16)((addr >> 16) & 0xFFFF);
     idt[vec].offset_high = (u32)(addr >> 32);
     idt[vec].zero = 0;
+}
+
+static void idt_set_gate(u8 vec, void (*handler)(void)) {
+    idt_set_gate_attr(vec, handler, 0x8E); /* present, ring 0, 64-bit interrupt gate */
+}
+
+/* --- ring 3 user mode: GDT/TSS, int 0x80 dispatch, fault kill ----------- */
+
+static u64 gdt[7];
+static u8 user_kernel_stack[16384] __attribute__((aligned(16)));
+static u8 user_stack[16384] __attribute__((aligned(16)));
+
+struct tss64 {
+    u32 reserved0;
+    u64 rsp0;
+    u64 rsp1;
+    u64 rsp2;
+    u64 reserved1;
+    u64 ist[7];
+    u64 reserved2;
+    u16 reserved3;
+    u16 iomap_base;
+} __attribute__((packed));
+
+static struct tss64 tss;
+
+struct gdt_ptr {
+    u16 limit;
+    u64 base;
+} __attribute__((packed));
+
+struct iret_frame {
+    u64 rip;
+    u64 cs;
+    u64 rflags;
+    u64 rsp;
+    u64 ss;
+} __attribute__((packed));
+
+struct syscall_frame {
+    u64 r15, r14, r13, r12, r11, r10, r9, r8;
+    u64 rbp, rdi, rsi, rdx, rcx, rbx, rax;
+    u64 vector, errcode;
+    u64 rip, cs, rflags, rsp, ss;
+};
+
+u64 bloodos_user_kernel_rsp = 0;
+static struct iret_frame user_frame;
+static volatile int user_active = 0;
+static volatile u64 user_status = 0;
+
+extern void bloodos_user_enter(struct iret_frame *frame, u64 *save_rsp);
+extern void bloodos_user_resume(void);
+extern void bloodos_user_prog(void);
+extern void bloodos_user_fault_prog(void);
+
+static void user_init(void) {
+    static const u64 kcode = 0x00AF9A000000FFFFULL;
+    static const u64 kdata = 0x00CF92000000FFFFULL;
+    static const u64 ucode = 0x00AFFA000000FFFFULL;
+    static const u64 udata = 0x00CFF2000000FFFFULL;
+    for (int i = 0; i < 7; i++) gdt[i] = 0;
+    gdt[1] = kcode;
+    gdt[2] = kdata;
+    gdt[3] = ucode;
+    gdt[4] = udata;
+    for (usize i = 0; i < sizeof(tss); i++) ((u8 *)&tss)[i] = 0;
+    u64 base = (u64)&tss;
+    gdt[5] = (u64)103 | ((base & 0xFFFFFFULL) << 16) | (0x89ULL << 40) | (((base >> 24) & 0xFFULL) << 56);
+    gdt[6] = base >> 32;
+    tss.rsp0 = (u64)&user_kernel_stack[16384];
+    tss.iomap_base = (u16)sizeof(tss);
+    struct gdt_ptr gp;
+    gp.limit = (u16)(sizeof(gdt) - 1);
+    gp.base = (u64)&gdt[0];
+    __asm__ volatile("lgdt %0" : : "m"(gp));
+    u16 sel = 0x28;
+    __asm__ volatile("ltr %0" : : "r"(sel));
+}
+
+u64 bloodos_syscall_handler(struct syscall_frame *f) {
+    if ((f->cs & 3) != 3) return (u64)-1; /* syscalls are only accepted from ring 3 */
+    switch (f->rax) {
+    case 1: /* write(fd, buf, len) */
+        if (f->rsi >= 0x40000000ULL || f->rdx > 4096) return (u64)-1;
+        return bloodos_serial_write((const u8 *)f->rsi, f->rdx);
+    case 2: /* exit(code) */
+        user_status = f->rdi & 0xFF;
+        user_active = 0;
+        bloodos_user_resume();
+        return 0;
+    default:
+        return (u64)-1;
+    }
+}
+
+u64 bloodos_run_user(u64 mode) {
+    user_frame.rip = mode ? (u64)bloodos_user_fault_prog : (u64)bloodos_user_prog;
+    user_frame.cs = 0x1B;
+    user_frame.rflags = 0x2; /* IF=0: ring 3 is not preempted yet */
+    user_frame.rsp = ((u64)&user_stack[16384] - 16) & ~0xFULL;
+    user_frame.ss = 0x23;
+    user_status = 0;
+    user_active = 1;
+    bloodos_user_enter(&user_frame, &bloodos_user_kernel_rsp);
+    return user_status;
 }
 
 /* --- CPU exception panic + kernel threads (hardware boundary) ------------- */
@@ -130,10 +237,36 @@ static const char *exc_name(u64 vec) {
     return vec < 32 ? names[vec] : "unknown";
 }
 
-void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip) {
+void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
     u64 cr2 = 0;
     if (vector == 14) __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
     outb(0x20, 0x20);
+    if ((cs & 3) == 3 && user_active) {
+        bloodos_serial_puts("USERFAULT: ring-3 process killed");
+        bloodos_serial_puts("\n");
+        bloodos_serial_puts("  vector: ");
+        serial_put_hex(vector);
+        bloodos_serial_puts(" (");
+        bloodos_serial_puts(exc_name(vector));
+        bloodos_serial_puts(")");
+        bloodos_serial_puts("\n");
+        bloodos_serial_puts("  error:  ");
+        serial_put_hex(errcode);
+        bloodos_serial_puts("\n");
+        bloodos_serial_puts("  rip:    ");
+        serial_put_hex(rip);
+        bloodos_serial_puts("\n");
+        if (vector == 14) {
+            bloodos_serial_puts("  cr2:    ");
+            serial_put_hex(cr2);
+            bloodos_serial_puts("\n");
+        }
+        bloodos_serial_puts("  action: returning to kernel shell");
+        bloodos_serial_puts("\n");
+        user_status = 139;
+        user_active = 0;
+        bloodos_user_resume();
+    }
     const char *nl = "\n";
     bloodos_serial_puts("PANIC: unhandled CPU exception");
     bloodos_serial_puts(nl);
@@ -315,6 +448,7 @@ static void timer_init(void) {
     }
     for (u8 v = 0; v < 32; v++) idt_set_gate(v, (void (*)(void))bloodos_exc_table[v]);
     idt_set_gate(32, isr_timer);
+    idt_set_gate_attr(0x80, isr_syscall, 0xEE); /* DPL3 interrupt gate: int 0x80 */
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
     idtr.base = (u64)&idt[0];
@@ -332,6 +466,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     bloodos_serial_write((const u8 *)"[boot] long mode, serial online\n", 32);
     timer_init();
     threads_init();
+    user_init();
 }
 
 /* --- minimal libc surface for the Blood runtime --------------------------- */

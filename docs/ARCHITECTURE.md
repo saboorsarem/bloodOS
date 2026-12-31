@@ -204,17 +204,25 @@ kernel/src/kernel.blood  ──►  @export("bloodos_entry")
 
 | File | Layer | Language | Role |
 |---|---|---|---|
-| `boot/boot.S` | hardware boundary | asm | multiboot header, long-mode trampoline, page tables, GDT, TLS base, exception/timer stubs, context switch, thread trampoline |
-| `boot/shim.c` | hardware boundary | C | COM1 serial, QEMU exit, IDT/PIC/PIT, panic printer, thread table, minimal libc surface |
+| `boot/boot.S` | hardware boundary | asm | multiboot header, long-mode trampoline, page tables (U/S=1), GDT, TLS base, exception/timer/syscall stubs, context switch, thread trampoline, ring-3 enter/resume, demo user programs |
+| `boot/shim.c` | hardware boundary | C | COM1 serial, QEMU exit, IDT/PIC/PIT, runtime GDT + TSS, syscall dispatcher (write, exit), panic and user-fault printers, thread table, minimal libc surface |
 | `boot/linker.ld` | link layout | ld script | 1 MiB load address and section order |
-| `kernel/src/kernel.blood` | kernel | Blood | entry, shell, command dispatch, in-memory VFS, ps/spawn/kill/ticks |
+| `kernel/src/kernel.blood` | kernel | Blood | entry, shell, command dispatch, in-memory VFS, ps/spawn/kill/ticks/user/fault |
 | `tools/build-kernel.sh` | tooling | shell | Blood staticlib + clang/lld link |
 | `tools/build-iso.sh` | tooling | shell | GRUB multiboot ISO |
 | `scripts/run-qemu.sh` | verification | shell | boots QEMU, drives ticks/spawn/ps/vfs/panic, asserts exit 35 |
 
 The boundary is intentionally small and documented in [BOOT.md](BOOT.md); kernel
 policy and the shell are Blood. Kernel data structures use fixed-size arrays — the
-Blood heap is not usable inside the kernel yet. Honest BLOCKED list: ring-3 user
-mode, per-process address spaces, capability/quota enforcement, exception recovery
-(handlers always panic), persistent storage, SMP. See
-[../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining Blood capability gaps.
+Blood heap is not usable inside the kernel yet.
+
+Ring 3 is reached with `iretq` (user code `0x1B`, user data `0x23`, TSS `0x28`
+providing `rsp0` for the stack switch on `int 0x80`). The syscall dispatcher accepts
+only saved CS at CPL3 and implements `write` and `exit`. A ring-3 exception kills the
+run (`USERFAULT`, status 139) and returns to the shell; kernel faults panic.
+
+Honest BLOCKED list: per-process address spaces (the 1 GiB identity map is U/S=1
+everywhere), system calls beyond `write`/`exit`, user-mode preemption (ring 3 runs
+with `IF=0`, not a scheduler task slot), kernel-fault recovery, persistent storage,
+SMP. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining Blood capability
+gaps.

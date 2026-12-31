@@ -29,6 +29,14 @@ Phase 0; nothing here is released or tagged until approved.
   - CI workflow `.github/workflows/kernel.yml` builds and boots the ISO in QEMU and
     drives a scripted session (ticks, two spawned workers making progress, VFS
     round-trip, `kill`, `panic`), requiring exit code 35.
+  - **First ring-3 user mode + syscall path:** runtime GDT with user code/data
+    segments and a TSS (`rsp0` stack switch), `iretq` into CPL3, DPL3 `int 0x80`
+    gate with a `write`/`exit` dispatcher that rejects non-CPL3 callers; `user`
+    runs a tiny ring-3 program that prints `hello from ring 3` and exits.
+  - **User fault recovery:** a ring-3 exception prints `USERFAULT: ring-3 process
+    killed` with vector/error/RIP and returns to the shell (status 139) instead of
+    panicking; `fault` runs a user program whose `ud2` takes that path. Kernel
+    faults still panic.
   - `docs/BOOT.md` documents the boot path, the boundary and the blocked list.
 
 - **Userspace core modules** with VM tests:

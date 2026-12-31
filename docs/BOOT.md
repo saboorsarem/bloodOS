@@ -1,21 +1,26 @@
 # BOOT — how the bloodOS kernel boots
 
-This is the Phase 3 multiprocessing kernel image. It is real: the kernel builds from
-Blood 0.0.28 sources plus a minimal assembly/C hardware boundary, boots under QEMU
-x86-64, prints `Hello from bloodOS!` on the serial console, runs a preemptive
-round-robin scheduler over kernel threads, serves an in-memory VFS from the shell, and
-panics through real IDT exception handlers. Nothing in this document is a simulation
-unless it says so.
+This is the Phase 3 multiprocessing kernel image with the first ring-3 user mode and
+syscall path. It is real: the kernel builds from Blood 0.0.28 sources plus a minimal
+assembly/C hardware boundary, boots under QEMU x86-64, prints `Hello from bloodOS!` on
+the serial console, runs a preemptive round-robin scheduler over kernel threads, serves
+an in-memory VFS from the shell, enters ring 3 through `iretq` with a TSS stack switch
+and `int 0x80` syscalls, kills faulting user programs instead of panicking, and
+panics through real IDT exception handlers for kernel faults. Nothing in this document
+is a simulation unless it says so.
 
 ## What is real today
 
 - `boot/boot.S` — multiboot header, the 32→64-bit long-mode trampoline (1 GiB
-  identity map, 2 MiB pages, GDT, TLS base, OSXSAVE/AVX), 32 exception stubs
-  (`isr_exc0..31`), the timer entry (`isr_timer`), `bloodos_context_switch` and the
-  fresh-thread trampoline (`bloodos_thread_trampoline`).
+  identity map with U/S set, 2 MiB pages, GDT, TLS base, OSXSAVE/AVX), 32 exception
+  stubs (`isr_exc0..31`), the timer entry (`isr_timer`), the `int 0x80` syscall
+  entry (`isr_syscall`), `bloodos_context_switch`, the thread trampoline, the
+  ring-3 enter/resume helpers and the two demo user programs.
 - `boot/shim.c` — a freestanding hardware boundary: COM1 serial, QEMU exit, the IDT
-  (vectors 0-31 → exception stubs, vector 32 → PIT timer), the PIC/PIT, the panic
-  printer, the kernel thread table with its context-switch glue, and the minimal C
+  (vectors 0-31 → exception stubs, vector 32 → PIT timer, vector 0x80 → DPL3 syscall
+  gate), the runtime GDT + TSS (kernel/user code and data segments, TSS rsp0 stack),
+  the PIC/PIT, the panic and user-fault printers, the syscall dispatcher (`write`,
+  `exit`), the kernel thread table with its context-switch glue, and the minimal C
   library surface the Blood runtime links against.
 - `kernel/src/kernel.blood` — the Blood kernel: the serial shell, the command
   dispatch, the in-memory VFS (fixed-size table, no heap) and the `ps`/`spawn`/
@@ -75,8 +80,29 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
 - **In-memory VFS.** A fixed 8-entry flat table in Blood (`VEntry`: 16-byte path,
   24-byte data, kind dir/file) implements `vfs mkdir`, `vfs write`, `vfs read`,
   `vfs list` and `ls`. It is volatile and has no directories beyond the flat name.
+- **Ring-3 user mode.** `user_init()` installs a 7-entry GDT (null, kernel code/data,
+  user code `0x1B`, user data `0x23`, TSS `0x28`) and loads the TSS with a dedicated
+  16 KiB `rsp0` stack, so `int 0x80` from ring 3 switches stacks in hardware.
+  `bloodos_run_user()` parks the kernel context in `bloodos_user_enter` and `iretq`s
+  into ring 3; the demo program (`bloodos_user_prog`) executes
+  `int 0x80` with `rax=1 write(fd, buf, len)`, then `rax=2 exit(code)`. The syscall
+  stub saves the full register frame, calls `bloodos_syscall_handler` and returns via
+  `iretq`; the handler rejects any call whose saved CS is not CPL3.
+- **User fault recovery.** When an exception arrives with CS at CPL3 and a user run is
+  active, `bloodos_exception_handler` prints `USERFAULT: ring-3 process killed`,
+  the vector/name, error code, RIP (and CR2 for #PF) and resumes the kernel through
+  `bloodos_user_resume`; the shell keeps running (exit status 139). Kernel faults
+  still panic and halt. The `fault` shell command runs a user program whose `ud2`
+  takes that path.
+- **Limitations of this ring-3 path (honest):** the identity map has U/S=1 on every
+  level, so ring 3 can reach all of the 1 GiB map — there are no per-process address
+  spaces or capability checks. User code runs with `IF=0` (it is not preempted; only
+  `int 0x80` traps into the kernel). The two syscalls are `write` and `exit`;
+  there is no `fork`, `exec`, `read`, or scheduler integration for user
+  processes. A user fault ends the whole run rather than a scheduler-managed task.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
-  `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
+  `ls`, `vfs mkdir|write|read|list`, `user`, `fault`, `echo`, `panic`,
+  `halt`.
 
 ## Why there is assembly and C at all
 
@@ -112,20 +138,26 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
 
 `scripts/run-qemu.sh` types a scripted session one character at a time (the UART FIFO
-is 16 bytes): `help`, `status`, `ticks`, `spawn` ×2, `ps`, `vfs mkdir`,
-`vfs write`, `vfs read`, `vfs list`, `ls`, `ps`, `kill 1`, `ps`, `ticks`,
-`panic`. It asserts real ticks, worker threads with non-zero tick and work counters,
-an `exited` thread after `kill`, the VFS round-trip, and the `#UD` panic output,
-and requires QEMU exit code 35 (the panic path).
+is 16 bytes): `help`, `status`, `ticks` ×2, `user`, `fault`, `spawn` ×2,
+`ps`, `vfs mkdir`, `vfs write`, `vfs read`, `vfs list`, `ls`, `ps`,
+`kill 1`, `ps`, `ticks`, `panic`. It asserts `hello from ring 3` and exit
+status 0 from the user program, the `USERFAULT` kill path for the faulting user
+program (with the shell still answering afterwards), real ticks, worker threads with
+non-zero tick and work counters, an `exited` thread after `kill`, the VFS
+round-trip, and the `#UD` panic output; it requires QEMU exit code 35 (the panic
+path).
 
 ## What is NOT real yet (honest BLOCKED list)
 
-- **User mode / ring 3**: there is no privilege separation, no `syscall`/sysret path
-  and no system call ABI; everything runs in ring 0.
-- **Protected address spaces**: one identity-mapped 1 GiB map for everything; no
-  per-process page tables, no capability or quota enforcement.
-- **Exception recovery**: handlers always panic and halt; there is no fault recovery,
-  no signal-like delivery and no demand paging.
+- **Protected address spaces**: the first ring-3 path exists, but there is one
+  identity-mapped 1 GiB map with U/S=1 everywhere; no per-process page tables, no
+  isolation from kernel memory, no capability or quota enforcement.
+- **System call surface**: only `int 0x80` with `write` and `exit`; no
+  `syscall`/`sysret` path, no file descriptors, no `fork`/`exec`/`read`, no
+  user-mode preemption (ring 3 runs with `IF=0`), and user runs are not
+  scheduler-managed task slots.
+- **Exception recovery**: user faults kill the current run and return to the shell;
+  kernel faults still panic and halt. There is no signal delivery or demand paging.
 - **Persistent storage**: the VFS is volatile memory; no NVMe/ATA driver, no
   filesystem on disk.
 - **SMP**: single CPU only; no AP bring-up, no locking beyond interrupt masking.

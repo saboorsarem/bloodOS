@@ -77,7 +77,7 @@ _start:
 1:
     mov %ecx, %eax
     shl $21, %eax
-    or $0x83, %eax                    /* present | writable | huge page */
+    or $0x87, %eax                    /* present | writable | user | huge page */
     mov %eax, (%edi)
     movl $0, 4(%edi)
     add $8, %edi
@@ -86,10 +86,10 @@ _start:
     jne 1b
 
     mov $pdpt_table, %eax
-    or $0x3, %eax
+    or $0x7, %eax                     /* present | writable | user */
     mov %eax, pml4_table
     mov $pd_table, %eax
-    or $0x3, %eax
+    or $0x7, %eax
     mov %eax, pdpt_table
 
     mov $pml4_table, %eax
@@ -213,6 +213,7 @@ isr_exc_common:
     mov 15*8(%rsp), %rdi        /* vector */
     mov 16*8(%rsp), %rsi        /* error code */
     mov 17*8(%rsp), %rdx        /* RIP */
+    mov 18*8(%rsp), %rcx        /* CS: 3 means the fault came from ring 3 */
     call bloodos_exception_handler
 1:  cli
     hlt
@@ -287,3 +288,103 @@ bloodos_thread_trampoline:
     call bloodos_thread_entry
 1:  hlt
     jmp 1b
+
+/* --- ring 3: syscall entry, user enter/resume, demo programs -------------- */
+
+.section .text
+.code64
+
+/* int 0x80 from ring 3. CPU switches to TSS.rsp0 and pushes SS,RSP,RFLAGS,CS,RIP.
+ * Push a synthetic error code + vector, save all GPRs, call the C dispatcher
+ * with a pointer to the frame, then restore and iretq. */
+.global isr_syscall
+isr_syscall:
+    pushq $0
+    pushq $0x80
+    push %rax
+    push %rbx
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %rbp
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, %rdi
+    call bloodos_syscall_handler
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rbp
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rbx
+    pop %rax
+    add $16, %rsp               /* vector + error code */
+    iretq
+
+/* void bloodos_user_enter(struct iret_frame *frame, u64 *save_rsp)
+ * Saves the kernel callee-saved context and iretq's into ring 3. The frame is
+ * { rip, cs, rflags, rsp, ss }. Control comes back through bloodos_user_resume. */
+.global bloodos_user_enter
+bloodos_user_enter:
+    push %rbx
+    push %rbp
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, (%rsi)
+    mov %rdi, %rsp
+    iretq
+
+/* Resume the kernel context parked by bloodos_user_enter (sys_exit / fault). */
+.global bloodos_user_resume
+bloodos_user_resume:
+    mov bloodos_user_kernel_rsp(%rip), %rsp
+    sti
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbp
+    pop %rbx
+    ret
+
+/* Demo ring-3 program: write(1, msg, len); exit(0). */
+.global bloodos_user_prog
+bloodos_user_prog:
+    mov $1, %rax                /* SYS_WRITE */
+    mov $1, %rdi                /* fd */
+    lea u_msg(%rip), %rsi
+    mov $u_msg_len, %rdx
+    int $0x80
+    mov $2, %rax                /* SYS_EXIT */
+    xor %rdi, %rdi
+    int $0x80
+1:  jmp 1b
+u_msg:
+    .ascii "hello from ring 3\n"
+u_msg_end:
+
+/* Demo ring-3 program that faults: invalid opcode. */
+.global bloodos_user_fault_prog
+bloodos_user_fault_prog:
+    xor %rax, %rax
+    ud2
+
+.section .rodata
+.set u_msg_len, u_msg_end - u_msg

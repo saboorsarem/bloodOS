@@ -60,6 +60,8 @@ send() {
   send 'status'
   send 'ticks'
   send 'ticks'
+  send 'user'
+  send 'fault'
   send 'spawn'
   send 'spawn'
   send 'ps'
@@ -101,13 +103,25 @@ need "commands:"
 need "phase-3 multiprocessing image"
 need "PIT timer on IDT vector 32"
 need "round-robin every 5 timer ticks (preemptive)"
-need "IDT vectors 0-31 installed"
+need "IDT vectors 0-31 installed; user faults kill the process"
+need "ring 3 demo via int 0x80"
 if ! grep -Eq 'ticks: +[1-9][0-9]*' "$LOG"; then
   echo "FAIL: timer tick counter did not advance" >&2
   exit 1
 fi
 
-# context switch: two workers spawned, both make progress on their counters
+# ring 3 user mode: a real int 0x80 program writes and exits; a faulting user
+# program is killed and control returns to the shell
+need "hello from ring 3"
+need "user: program exited with status 0"
+need "USERFAULT: ring-3 process killed"
+need "vector: 0x0000000000000006 (invalid opcode)"
+need "action: returning to kernel shell"
+need "user: program exited with status 139"
+
+# kernel survived the user fault: the following commands still answer
+need "spawned pid 2"
+need "spawned pid 3"
 need "spawned pid 2"
 need "spawned pid 3"
 if ! grep -Eq '^[0-9]+ [0-9]+ running [0-9]+ [0-9]+ shell' "$LOG"; then

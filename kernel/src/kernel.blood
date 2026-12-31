@@ -16,6 +16,7 @@ extern service Console {
     fn thread_name(i: u64) -> std.ffi.CStr = "bloodos_thread_name"
     fn spawn_worker() -> u64 = "bloodos_spawn_worker"
     fn kill_thread(i: u64) -> u64 = "bloodos_kill_thread"
+    fn run_user(mode: u64) -> u64 = "bloodos_run_user"
 }
 
 fn out(text: str) needs { Console } {
@@ -328,6 +329,8 @@ fn print_help() needs { Console } {
     out("  vfs read P               print file P\n")
     out("  vfs list                 list the in-memory VFS\n")
     out("  echo X                   print X\n")
+    out("  user                     run the ring-3 demo program (write + exit)\n")
+    out("  fault                    run a ring-3 program that faults (#UD)\n")
     out("  panic                    trigger #UD and the panic handler\n")
     out("  halt                     stop the kernel (QEMU exit)\n")
 }
@@ -349,7 +352,8 @@ fn print_status(vfs: Vfs) needs { Console } {
     out("threads:        ")
     out_u64(Console.thread_count())
     out("\n")
-    out("exceptions:     IDT vectors 0-31 installed, panic then halt\n")
+    out("exceptions:     IDT vectors 0-31 installed; user faults kill the process\n")
+    out("user mode:      ring 3 demo via int 0x80 (write, exit); no address isolation\n")
     out("vfs:            in-memory, ")
     out_u64(vfs.count)
     out(" / 8 entries, volatile\n")
@@ -419,6 +423,16 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console }
     } else if same_token(line, t0, "echo") {
         out("echo: ")
         write_buff(tail_buff(line, len, t0.end))
+        out("\n")
+    } else if same_token(line, t0, "user") {
+        let code = Console.run_user(0)
+        out("user: program exited with status ")
+        out_u64(code)
+        out("\n")
+    } else if same_token(line, t0, "fault") {
+        let code = Console.run_user(1)
+        out("user: program exited with status ")
+        out_u64(code)
         out("\n")
     } else if same_token(line, t0, "panic") {
         out("triggering invalid opcode (#UD) -> exception handler\n")
