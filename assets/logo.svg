@@ -1,27 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="660" height="168" viewBox="0 0 660 168" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="150" viewBox="0 0 560 150" role="img" aria-labelledby="title desc">
   <title id="title">bloodOS</title>
-  <desc id="desc">bloodOS logo: a blood-red droplet with a processor core beside the wordmark and tagline Pure Blood x86-64 OS project.</desc>
+  <desc id="desc">bloodOS logo: a blood-red droplet with a power symbol beside the wordmark and tagline.</desc>
   <defs>
-    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#14141f"/>
-      <stop offset="0.55" stop-color="#0c0c14"/>
-      <stop offset="1" stop-color="#150a10"/>
+    <linearGradient id="plate" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#1b1726"/>
+      <stop offset="0.5" stop-color="#0c0a12"/>
+      <stop offset="1" stop-color="#1a0a11"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.18" cy="0.5" r="0.55">
-      <stop offset="0" stop-color="#e11d3a" stop-opacity="0.26"/>
+    <radialGradient id="plateGlow" cx="0.72" cy="0.16" r="0.78">
+      <stop offset="0" stop-color="#ff3d55" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#e11d3a" stop-opacity="0.08"/>
       <stop offset="1" stop-color="#e11d3a" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="cornerGlow" cx="0.95" cy="0.1" r="0.55">
-      <stop offset="0" stop-color="#e11d3a" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#e11d3a" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="drop" x1="0.25" y1="0" x2="0.75" y2="1">
-      <stop offset="0" stop-color="#ff6376"/>
-      <stop offset="0.45" stop-color="#e11d3a"/>
-      <stop offset="1" stop-color="#8c0d20"/>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6b4a5a" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#2c2233" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#3a1a26" stop-opacity="0.8"/>
     </linearGradient>
-    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="4.5" result="blur"/>
+    <linearGradient id="drop" x1="0.2" y1="0.05" x2="0.82" y2="0.95">
+      <stop offset="0" stop-color="#ff9aa2"/>
+      <stop offset="0.28" stop-color="#ff5266"/>
+      <stop offset="0.62" stop-color="#e11d3a"/>
+      <stop offset="1" stop-color="#7a0a1b"/>
+    </linearGradient>
+    <radialGradient id="dropSheen" cx="0.34" cy="0.24" r="0.62">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffd9de"/>
+    </linearGradient>
+    <linearGradient id="osGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7a85"/>
+      <stop offset="1" stop-color="#d81b36"/>
+    </linearGradient>
+    <filter id="dropGlow" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="coreGlow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="1.3" result="blur"/>
       <feMerge>
         <feMergeNode in="blur"/>
         <feMergeNode in="SourceGraphic"/>
@@ -29,32 +52,23 @@
     </filter>
   </defs>
 
-  <rect x="2" y="2" width="656" height="164" rx="32" fill="url(#plate)"/>
-  <rect x="2" y="2" width="656" height="164" rx="32" fill="url(#glow)"/>
-  <rect x="2" y="2" width="656" height="164" rx="32" fill="url(#cornerGlow)"/>
-  <rect x="3" y="3" width="654" height="162" rx="31" fill="none" stroke="#303044" stroke-width="2"/>
-
-  <!-- Mark, scaled from the 256px icon -->
-  <g transform="translate(24 20) scale(0.5)">
-    <rect x="4" y="4" width="248" height="248" rx="54" fill="#11111a"/>
-    <rect x="5" y="5" width="246" height="246" rx="53" fill="none" stroke="#34344a" stroke-width="2"/>
-    <g filter="url(#softGlow)">
-      <path d="M128 40 C147 71 186 106 186 143 A58 58 0 0 1 70 143 C70 106 109 71 128 40 Z" fill="url(#drop)"/>
+  <g transform="translate(0 15) scale(0.46875)">
+    <rect x="4" y="4" width="248" height="248" rx="60" fill="url(#plate)"/>
+    <rect x="4" y="4" width="248" height="248" rx="60" fill="url(#plateGlow)"/>
+    <rect x="5" y="5" width="246" height="246" rx="59" fill="none" stroke="url(#rim)" stroke-width="2"/>
+    <rect x="18" y="18" width="220" height="220" rx="46" fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="1.5"/>
+    <g filter="url(#dropGlow)">
+      <path d="M128 34 C150 68 190 104 190 146 C190 181 162 208 128 208 C94 208 66 181 66 146 C66 104 106 68 128 34 Z" fill="url(#drop)"/>
     </g>
-    <path d="M128 54 C141 77 170 104 174 132 C160 108 142 86 128 67 C114 86 96 108 82 132 C86 104 115 77 128 54 Z" fill="#ffffff" fill-opacity="0.18"/>
-    <ellipse cx="103" cy="126" rx="10" ry="18" transform="rotate(24 103 126)" fill="#ffffff" fill-opacity="0.22"/>
-    <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
-      <g stroke-width="6">
-        <path d="M119 118 V127 M137 118 V127 M119 169 V178 M137 169 V178"/>
-        <path d="M96 140 H105 M96 156 H105 M151 140 H160 M151 156 H160"/>
-      </g>
-      <rect x="105" y="127" width="46" height="42" rx="8" stroke-width="7"/>
+    <path d="M128 34 C150 68 190 104 190 146 C190 181 162 208 128 208 C94 208 66 181 66 146 C66 104 106 68 128 34 Z" fill="url(#dropSheen)"/>
+    <path d="M96 120 C104 96 118 74 130 54 C124 80 114 102 108 128 C104 136 94 130 96 120 Z" fill="#ffffff" fill-opacity="0.22"/>
+    <g filter="url(#coreGlow)" fill="none" stroke="url(#core)" stroke-width="6.5" stroke-linecap="round">
+      <path d="M140.6 134 A22 22 0 1 1 115.4 134"/>
+      <path d="M128 122 V148"/>
     </g>
-    <rect x="120" y="141" width="16" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
   </g>
 
-  <text x="172" y="84" fill="#f5f6fa" font-family="Segoe UI, Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-0.8">blood<tspan fill="#e11d3a">OS</tspan></text>
-  <text x="175" y="118" fill="#9aa3b8" font-family="Segoe UI, Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="3.1">PURE BLOOD · x86-64 OS PROJECT</text>
-  <line x1="175" y1="132" x2="286" y2="132" stroke="#e11d3a" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
-  <text x="632" y="118" text-anchor="end" fill="#6c7488" font-family="Segoe UI, Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="1.6">v0.1.0</text>
+  <text x="146" y="76" fill="#f7f7fb" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-1.6">blood<tspan fill="url(#osGrad)">OS</tspan></text>
+  <text x="149" y="108" fill="#9aa3b8" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" letter-spacing="3.2">PURE BLOOD · x86-64 OS PROJECT</text>
+  <line x1="149" y1="121" x2="270" y2="121" stroke="#e11d3a" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
 </svg>

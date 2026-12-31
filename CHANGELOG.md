@@ -12,10 +12,14 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Documentation
 
-- Added the `assets/` logo suite (`logo.svg`, `logo-mark.svg`, PNG exports and a
-  1280×640 `social-preview.png`) and rewrote `README.md` around the current state:
-  overview, userspace and kernel capabilities, quick start, kernel shell and `run N`
-  demos, CLI reference, repository layout, testing/CI, roadmap and limitations.
+- Added a refined logo suite under `assets/`: a sculpted droplet/power-symbol mark
+  (`logo-mark.svg`), transparent light/dark lockups (`logo-light.svg`,
+  `logo-dark.svg`, `logo.svg`), PNG exports, and a 1280×640 repository cover
+  (`cover.svg`, `cover.png`).
+- Rewrote `README.md` around the current state: overview, userspace and kernel
+  capabilities, quick start, kernel shell and `run N` demos, CLI reference,
+  repository layout, testing/CI, roadmap and limitations. The README header uses
+  the theme-aware logo and the cover banner.
 
 ### Added
 
@@ -86,6 +90,9 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **Bidirectional VFS/FD sync:** `bloodos_vfs_host_read`/`bloodos_vfs_host_dir`
     let the Blood shell's `vfs read`/`vfs list` see files user programs create and
     write (`vfs read fromuser`).
+  - **In-kernel Blood heap:** a bump allocator over a 512-byte static arena
+    (`heap` shell command) with alloc/store/load self-test and an oversized-request
+    rejection; kernel tables still use fixed pools.
   - **VFS quota + directories:** `vfs quota <bytes>` caps total stored bytes
     (writes over the cap fail with `vfs: quota exceeded`), paths must resolve their
     parent directory, and `vfs list` reports `used/cap` bytes.

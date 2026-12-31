@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="bloodOS — a phased x86-64 operating-system project in Blood" width="660">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
+    <img src="assets/logo-dark.svg" alt="bloodOS — a phased x86-64 operating-system project in Blood" width="560">
+  </picture>
 </p>
 
 <p align="center">
@@ -13,6 +17,10 @@
   <strong>A phased operating-system project written in Blood.</strong><br>
   A pure-Blood userspace CLI and library layer, plus a bootable x86-64 kernel image with
   ring-3 processes, COW fork, a static ELF64 loader, an in-memory VFS and SMP bring-up.
+</p>
+
+<p align="center">
+  <img src="assets/cover.svg" alt="bloodOS cover — bootable x86-64 kernel, ring 3, COW fork, static ELF64, SMP bring-up" width="100%">
 </p>
 
 > **Project status: experimental (`0.1.0`, no tagged release yet).** `main` carries active
@@ -263,7 +271,7 @@ The kernel shell reads lines from COM1. Run `help` for the full command list.
 ## Repository layout
 
 ```text
-assets/                  Logo suite (logo.svg, logo-mark.svg, PNG exports, social preview)
+assets/                  Theme-aware logo lockups, mark, PNG exports and 1280×640 cover
 boot/
   boot.S                 Multiboot header, 32→64-bit trampoline, exception/timer/syscall stubs, context switch
   ap_trampoline.S        Application-processor startup trampoline (real → 32-bit → 64-bit)
