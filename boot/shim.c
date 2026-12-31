@@ -370,6 +370,7 @@ static u8 nvme_buf[4096] __attribute__((aligned(4096)));
 static u16 nvme_asq_tail = 0, nvme_acq_head = 0, nvme_acq_phase = 1;
 static u16 nvme_iosq_tail = 0, nvme_iocq_head = 0, nvme_iocq_phase = 1;
 static u32 nvme_stride = 4;
+static int nvme_online = 0;
 
 static void pci_write32(u8 bus, u8 dev, u8 fn, u8 off, u32 value) {
     outl(0xCF8, 0x80000000u | ((u32)bus << 16) | ((u32)dev << 11) | ((u32)fn << 8) | (off & 0xFC));
@@ -412,6 +413,17 @@ static int nvme_cmd(u16 qid, u32 opcode, u32 nsid, u64 prp1, u32 cdw10, u32 cdw1
         }
     }
     return 0;   /* timed out */
+}
+
+/* One sector through the IO queue pair: opcode 0x02 reads, 0x01 writes. The
+ * block layer below uses this whenever an NVMe controller came up. */
+static int nvme_sector(int write, u64 lba, const u8 *in, u8 *out) {
+    if (!nvme_online || lba > 0xFFFFFFFFull) return 0;
+    for (u64 i = 0; i < 512; i++) nvme_buf[i] = write ? in[i] : 0;
+    __sync_synchronize();
+    if (nvme_cmd(1, write ? 0x01u : 0x02u, 1, (u64)nvme_buf, (u32)lba, (u32)(lba >> 32), 0, 0) != 1) return 0;
+    if (!write) for (u64 i = 0; i < 512; i++) out[i] = nvme_buf[i];
+    return 1;
 }
 
 static void nvme_puts(const char *text) { bloodos_serial_puts(text); }
@@ -459,12 +471,11 @@ static void nvme_boot(void) {
     nvme_hex32((u32)bar);
     nvme_puts("\n");
 
-    u32 st = 0;
-    int rc = nvme_cmd(1, 0x02, 1, (u64)nvme_buf, 1u, 0, 0, &st);
-    if (rc != 1) {
+    if (nvme_cmd(1, 0x02, 1, (u64)nvme_buf, 1u, 0, 0, 0) != 1) {
         nvme_puts("[nvme] read failed\n");
         return;
     }
+    nvme_online = 1;
     nvme_puts("[nvme] read lba 1: ");
     if (nvme_buf[0] == 'B' && nvme_buf[1] == 'O' && nvme_buf[2] == 'F' && nvme_buf[3] == 'S') {
         nvme_puts("BOFS ok\n");
@@ -521,15 +532,45 @@ static const char kbd_map[0x3A] = {
     'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', 0, '*', 0, ' '
 };
 
+/* scancode set 1, US layout, with the shifted symbols */
+static const char kbd_map_up[0x3A] = {
+    0, 27, '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', '\b',
+    '\t', 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', '\n',
+    0, 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~', 0, '|',
+    'Z', 'X', 'C', 'V', 'B', 'N', 'M', '<', '>', '?', 0, '*', 0, ' '
+};
+
+static int kbd_shifted = 0;
+static int kbd_ext = 0;
+
+static void kbd_push(char ch) {
+    u64 next = (kbd_head + 1) % 64;
+    if (next != kbd_tail) { kbd_buf[kbd_head] = (u8)ch; kbd_head = next; }
+}
+
 void bloodos_keyboard_isr(void) {
     u8 sc = inb(0x60);
     kbd_keys++;
-    if ((sc & 0x80) == 0 && sc < 0x3A) {
-        char ch = kbd_map[sc];
-        if (ch != 0) {
-            u64 next = (kbd_head + 1) % 64;
-            if (next != kbd_tail) { kbd_buf[kbd_head] = (u8)ch; kbd_head = next; }
+    if (sc == 0xE0) {
+        kbd_ext = 1;
+    } else if (kbd_ext) {
+        kbd_ext = 0;
+        u8 code = sc & 0x7F;
+        if ((sc & 0x80) == 0) {
+            if (code == 0x1C) kbd_push('\n');      /* keypad enter */
+            else if (code == 0x35) kbd_push('/');   /* keypad slash */
+            else if (code == 0x37) kbd_push('*');   /* keypad asterisk */
+            else if (code == 0x4B) kbd_push('\b'); /* cursor left: backspace */
+            else if (code == 0x4D) kbd_push(' ');   /* cursor right: space */
         }
+    } else if ((sc & 0x80) != 0) {
+        u8 code = sc & 0x7F;
+        if (code == 0x2A || code == 0x36) kbd_shifted = 0;
+    } else if (sc == 0x2A || sc == 0x36) {
+        kbd_shifted = 1;
+    } else if (sc < 0x3A) {
+        char ch = kbd_shifted ? kbd_map_up[sc] : kbd_map[sc];
+        if (ch != 0) kbd_push(ch);
     }
     outb(0x20, 0x20); /* master PIC EOI */
 }
@@ -1351,6 +1392,11 @@ u64 bloodos_disk_read(u64 lba, u8 *out, u64 cap) {
     u64 lockf;
     spin_lock_irqsave(&disk_lock, &lockf);
     u64 rc = 0;
+    if (nvme_online) {
+        rc = nvme_sector(0, lba, 0, out) ? 512 : (u64)-1;
+        spin_unlock_irqrestore(&disk_lock, lockf);
+        return rc;
+    }
     if (ata_wait(0)) rc = (u64)-1;
     else {
     outb(0x1F6, (u8)(0xE0 | ((lba >> 24) & 0x0F)));
@@ -1379,6 +1425,11 @@ u64 bloodos_disk_write(u64 lba, const u8 *in, u64 len) {
     u64 lockf;
     spin_lock_irqsave(&disk_lock, &lockf);
     u64 rc = 0;
+    if (nvme_online) {
+        rc = nvme_sector(1, lba, in, 0) ? 512 : (u64)-1;
+        spin_unlock_irqrestore(&disk_lock, lockf);
+        return rc;
+    }
     if (ata_wait(0)) rc = (u64)-1;
     else {
         outb(0x1F6, (u8)(0xE0 | ((lba >> 24) & 0x0F)));
@@ -2594,6 +2645,20 @@ int getpid(void) {
 }
 
 int getppid(void) {
+    return 0;
+}
+
+/* Blood 0.0.29's std.os queries uname(2) for host_arch_raw/host_cpu. The kernel
+ * is freestanding, so answer with the Linux x86-64 utsname shape it expects. */
+int uname(void *buf) {
+    char *p = (char *)buf;
+    if (!p) return -1;
+    mem_zero(p, 390);
+    mem_copy(p + 0, "Linux", 5);
+    mem_copy(p + 65, "bloodos", 7);
+    mem_copy(p + 130, "0.0.29", 6);
+    mem_copy(p + 195, "bloodOS", 7);
+    mem_copy(p + 260, "x86_64", 6);
     return 0;
 }
 
