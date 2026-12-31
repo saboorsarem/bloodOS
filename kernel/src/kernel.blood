@@ -177,6 +177,55 @@ fn vfs_find(vfs: Vfs, name: Buff) -> u64 {
     999
 }
 
+fn last_slash(name: Buff) -> u64 {
+    let i: u64 = 0
+    let pos: u64 = 999
+    while i < name.len {
+        if name.data[i] == 47 { pos = i }
+        i += 1
+    }
+    pos
+}
+
+fn prefix_buff(name: Buff, n: u64) -> Buff {
+    let b = Buff { data: [0; 64], len: 0 }
+    let i: u64 = 0
+    while i < n {
+        if b.len < 64 {
+            b.data[b.len] = name.data[i]
+            b.len += 1
+        }
+        i += 1
+    }
+    b
+}
+
+// 1 = parent directory exists (or the path has no directory part)
+// 2 = parent missing, 3 = parent is a file
+fn parent_of(vfs: Vfs, name: Buff) -> u64 {
+    let pos = last_slash(name)
+    if pos == 999 { return 1 }
+    if pos == 0 { return 1 }
+    let p = prefix_buff(name, pos)
+    let idx = vfs_find(vfs, p)
+    if idx == 999 { return 2 }
+    if vfs.entries[idx].kind == 1 { return 1 }
+    3
+}
+
+fn vfs_need_parent(vfs: Vfs, name: Buff) -> bool needs { Console } {
+    let ok = parent_of(vfs, name)
+    if ok == 1 { return true }
+    if ok == 2 {
+        out("vfs: no such directory: ")
+    } else {
+        out("vfs: not a directory: ")
+    }
+    write_buff(prefix_buff(name, last_slash(name)))
+    out("\n")
+    false
+}
+
 fn vfs_mkdir(mut vfs: Vfs, name: Buff) needs { Console } {
     if name.len == 0 {
         out("usage: vfs mkdir <path>\n")
@@ -196,6 +245,7 @@ fn vfs_mkdir(mut vfs: Vfs, name: Buff) needs { Console } {
         out("\n")
         return
     }
+    if !vfs_need_parent(vfs, name) { return }
     let slot = vfs.count
     let i: u64 = 0
     while i < name.len {
@@ -226,6 +276,7 @@ fn vfs_write(mut vfs: Vfs, line: [u8; 96], len: u64, name: Buff, payload: Buff) 
             out("vfs: table full (max 8 entries)\n")
             return
         }
+        if !vfs_need_parent(vfs, name) { return }
         let slot = vfs.count
         let i: u64 = 0
         while i < name.len {
@@ -316,9 +367,17 @@ fn vfs_list(vfs: Vfs) needs { Console } {
         hi += 1
         hn = Console.host_dir(hi, hb[0..24])
     }
+    let used: u64 = 0
+    let ui: u64 = 0
+    while ui < vfs.count {
+        used += vfs.entries[ui].data_len
+        ui += 1
+    }
     out("vfs: / (")
     out_u64(vfs.count)
-    out(" entries)\n")
+    out(" entries, ")
+    out_u64(used)
+    out(" bytes used)\n")
     let i: u64 = 0
     while i < vfs.count {
         if vfs.entries[i].kind == 1 {

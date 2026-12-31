@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="168" viewBox="0 0 660 168" role="img" aria-labelledby="title desc">
+  <title id="title">bloodOS</title>
+  <desc id="desc">bloodOS logo: a blood-red droplet with a processor core beside the wordmark and tagline Pure Blood x86-64 OS project.</desc>
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14141f"/>
+      <stop offset="0.55" stop-color="#0c0c14"/>
+      <stop offset="1" stop-color="#150a10"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.18" cy="0.5" r="0.55">
+      <stop offset="0" stop-color="#e11d3a" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#e11d3a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cornerGlow" cx="0.95" cy="0.1" r="0.55">
+      <stop offset="0" stop-color="#e11d3a" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#e11d3a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="drop" x1="0.25" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#ff6376"/>
+      <stop offset="0.45" stop-color="#e11d3a"/>
+      <stop offset="1" stop-color="#8c0d20"/>
+    </linearGradient>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect x="2" y="2" width="656" height="164" rx="32" fill="url(#plate)"/>
+  <rect x="2" y="2" width="656" height="164" rx="32" fill="url(#glow)"/>
+  <rect x="2" y="2" width="656" height="164" rx="32" fill="url(#cornerGlow)"/>
+  <rect x="3" y="3" width="654" height="162" rx="31" fill="none" stroke="#303044" stroke-width="2"/>
+
+  <!-- Mark, scaled from the 256px icon -->
+  <g transform="translate(24 20) scale(0.5)">
+    <rect x="4" y="4" width="248" height="248" rx="54" fill="#11111a"/>
+    <rect x="5" y="5" width="246" height="246" rx="53" fill="none" stroke="#34344a" stroke-width="2"/>
+    <g filter="url(#softGlow)">
+      <path d="M128 40 C147 71 186 106 186 143 A58 58 0 0 1 70 143 C70 106 109 71 128 40 Z" fill="url(#drop)"/>
+    </g>
+    <path d="M128 54 C141 77 170 104 174 132 C160 108 142 86 128 67 C114 86 96 108 82 132 C86 104 115 77 128 54 Z" fill="#ffffff" fill-opacity="0.18"/>
+    <ellipse cx="103" cy="126" rx="10" ry="18" transform="rotate(24 103 126)" fill="#ffffff" fill-opacity="0.22"/>
+    <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke-width="6">
+        <path d="M119 118 V127 M137 118 V127 M119 169 V178 M137 169 V178"/>
+        <path d="M96 140 H105 M96 156 H105 M151 140 H160 M151 156 H160"/>
+      </g>
+      <rect x="105" y="127" width="46" height="42" rx="8" stroke-width="7"/>
+    </g>
+    <rect x="120" y="141" width="16" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  </g>
+
+  <text x="172" y="84" fill="#f5f6fa" font-family="Segoe UI, Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-0.8">blood<tspan fill="#e11d3a">OS</tspan></text>
+  <text x="175" y="118" fill="#9aa3b8" font-family="Segoe UI, Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="3.1">PURE BLOOD · x86-64 OS PROJECT</text>
+  <line x1="175" y1="132" x2="286" y2="132" stroke="#e11d3a" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+  <text x="632" y="118" text-anchor="end" fill="#6c7488" font-family="Segoe UI, Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="1.6">v0.1.0</text>
+</svg>
