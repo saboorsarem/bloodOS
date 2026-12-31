@@ -228,6 +228,22 @@ the kernel reports the mode on COM1:
 font (8×8 cells, wrapping and scrolling), so the banner and the shell appear on
 screen while COM1 stays the primary console.
 
+The NVMe driver (`nvme_boot`) scans PCI for a controller (class/subclass/prog-if
+`0x010802`), enables memory space and bus mastering, maps BAR0 through the same
+3–4 GiB window, stops the controller, sets up a 64-entry admin queue pair in
+static 4 KiB arrays (identity mapped, so their virtual addresses are physical),
+enables the controller, runs Identify Controller, creates one IO completion and
+submission queue pair and issues an NVM read (opcode 0x02, nsid 1, LBA 1). It
+reports:
+
+```
+[nvme] controller online, bar febf0000
+[nvme] read lba 1: BOFS ok
+```
+
+`scripts/run-nvme-test.sh` boots QEMU with `-device nvme,drive=nvme0` and a
+namespace whose LBA 1 carries the BOFS superblock, and asserts that line.
+
 The keyboard driver is plain port I/O: IRQ1 is unmasked by `pic_remap`, a gate
 is installed on vector 0x21, the ISR reads the scancode from port 0x60, decodes
 set 1 into ASCII and pushes it into a 64-byte ring; `bloodos_serial_getc` drains

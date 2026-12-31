@@ -108,6 +108,7 @@ static inline void outl(u16 port, u32 value) {
 
 static void serial_putc(char c);
 u64 bloodos_serial_write(const u8 *ptr, u64 len);
+u64 bloodos_serial_puts(const char *text);
 
 static inline u32 inl(u16 port) {
     u32 v;
@@ -343,6 +344,124 @@ static void fb_report(void) {
     for (int i = 7; i >= 0; i--) serial_putc(hex[(fb_pitch >> (i * 4)) & 0xF]);
     serial_putc('\n');
 }
+
+/* --- NVMe controller (single queue pair, polled) -------------------------- */
+/* PCIe registers live behind the 64-bit BAR0 in the 3-4 GiB MMIO window that
+ * pdpt[3] maps; queues and one bounce buffer are 4 KiB static arrays so their
+ * physical addresses are their own (the kernel runs identity mapped). */
+
+static volatile u32 *nvme_regs = 0;
+static u8 nvme_asq[4096] __attribute__((aligned(4096)));
+static u8 nvme_acq[4096] __attribute__((aligned(4096)));
+static u8 nvme_iosq[4096] __attribute__((aligned(4096)));
+static u8 nvme_iocq[4096] __attribute__((aligned(4096)));
+static u8 nvme_buf[4096] __attribute__((aligned(4096)));
+static u16 nvme_asq_tail = 0, nvme_acq_head = 0, nvme_acq_phase = 1;
+static u16 nvme_iosq_tail = 0, nvme_iocq_head = 0, nvme_iocq_phase = 1;
+static u32 nvme_stride = 4;
+
+static void pci_write32(u8 bus, u8 dev, u8 fn, u8 off, u32 value) {
+    outl(0xCF8, 0x80000000u | ((u32)bus << 16) | ((u32)dev << 11) | ((u32)fn << 8) | (off & 0xFC));
+    outl(0xCFC, value);
+}
+
+static void nvme_doorbell(u16 qid, u16 value, int cq) {
+    u64 off = 0x1000 + (u64)(qid * 2 + (cq ? 1 : 0)) * nvme_stride;
+    *(volatile u32 *)((u8 *)nvme_regs + off) = value;
+}
+
+static int nvme_cmd(u16 qid, u32 opcode, u32 nsid, u64 prp1, u32 cdw10, u32 cdw11, u32 cdw12, u32 *result) {
+    volatile u32 *sq = (qid == 0) ? (volatile u32 *)nvme_asq : (volatile u32 *)nvme_iosq;
+    volatile u32 *cq = (qid == 0) ? (volatile u32 *)nvme_acq : (volatile u32 *)nvme_iocq;
+    u16 *tail = (qid == 0) ? &nvme_asq_tail : &nvme_iosq_tail;
+    u16 *head = (qid == 0) ? &nvme_acq_head : &nvme_iocq_head;
+    u16 *phase = (qid == 0) ? &nvme_acq_phase : &nvme_iocq_phase;
+    volatile u32 *e = sq + (u32)(*tail) * 16;
+    for (u32 i = 0; i < 16; i++) e[i] = 0;
+    e[0] = opcode;
+    e[1] = nsid;
+    e[6] = (u32)(prp1 & 0xFFFFFFFFull);   /* PRP1 is dwords 6-7 */
+    e[7] = (u32)(prp1 >> 32);
+    e[10] = cdw10;
+    e[11] = cdw11;
+    e[12] = cdw12;
+    *tail = (u16)((*tail + 1) % 64);
+    __sync_synchronize();
+    nvme_doorbell(qid, *tail, 0);
+    for (u64 spin = 0; spin < 40000000ull; spin++) {
+        volatile u32 *c = cq + (u32)(*head) * 4;
+        u32 dw3 = c[3];
+        if (((dw3 >> 16) & 1u) == (u32)(*phase)) {
+            u32 status = (dw3 >> 17) & 0x7FFFu;
+            if (result) *result = c[0];
+            *head = (u16)((*head + 1) % 64);
+            if (*head == 0) *phase ^= 1;
+            nvme_doorbell(qid, *head, 1);
+            return (int)status + 1;   /* 1 = success, else status code + 1 */
+        }
+    }
+    return 0;   /* timed out */
+}
+
+static void nvme_puts(const char *text) { bloodos_serial_puts(text); }
+
+static void nvme_hex32(u32 v) {
+    const char *hex = "0123456789abcdef";
+    for (int i = 7; i >= 0; i--) serial_putc(hex[(v >> (i * 4)) & 0xF]);
+}
+
+static void nvme_boot(void) {
+    u32 dev = 0xFFFFFFFFu;
+    for (u32 d = 0; d < 32; d++) {
+        if (pci_read32(0, (u8)d, 0, 0) == 0xFFFFFFFFu) continue;
+        if ((pci_read32(0, (u8)d, 0, 8) >> 8) == 0x010802u) { dev = d; break; }
+    }
+    if (dev == 0xFFFFFFFFu) {
+        nvme_puts("[nvme] no controller\n");
+        return;
+    }
+    pci_write32(0, (u8)dev, 0, 4, pci_read32(0, (u8)dev, 0, 4) | 0x6u);
+    u64 bar = (u64)(pci_read32(0, (u8)dev, 0, 0x10) & ~0xFu) | ((u64)pci_read32(0, (u8)dev, 0, 0x14) << 32);
+    fb_map(bar, 1u << 21);
+    nvme_regs = (volatile u32 *)bar;
+    u32 cap_hi = nvme_regs[1];
+    nvme_stride = 4u << (cap_hi & 0xFu);
+
+    nvme_regs[0x14 / 4] &= ~1u;                       /* CC.EN = 0 */
+    for (u64 i = 0; i < 20000000ull && (nvme_regs[0x1C / 4] & 1u) != 0; i++) { }
+    if ((nvme_regs[0x1C / 4] & 1u) != 0) { nvme_puts("[nvme] controller did not stop\n"); return; }
+
+    nvme_regs[0x24 / 4] = (63u << 16) | 63u;          /* AQA: 64 admin entries each */
+    nvme_regs[0x28 / 4] = (u32)(u64)nvme_asq;
+    nvme_regs[0x2C / 4] = (u32)((u64)nvme_asq >> 32);
+    nvme_regs[0x30 / 4] = (u32)(u64)nvme_acq;
+    nvme_regs[0x34 / 4] = (u32)((u64)nvme_acq >> 32);
+    nvme_regs[0x14 / 4] = 1u | (6u << 16) | (4u << 20); /* EN, IOSQES=64, IOCQES=16 */
+    for (u64 i = 0; i < 20000000ull && (nvme_regs[0x1C / 4] & 1u) == 0; i++) { }
+    if ((nvme_regs[0x1C / 4] & 1u) == 0) { nvme_puts("[nvme] controller did not become ready\n"); return; }
+
+    if (nvme_cmd(0, 0x06, 0, (u64)nvme_buf, 1u, 0, 0, 0) != 1) { nvme_puts("[nvme] identify failed\n"); return; }
+    if (nvme_cmd(0, 0x05, 0, (u64)nvme_iocq, (63u << 16) | 1u, 1u, 0, 0) != 1) { nvme_puts("[nvme] io cq failed\n"); return; }
+    if (nvme_cmd(0, 0x01, 0, (u64)nvme_iosq, (63u << 16) | 1u, 1u | (1u << 16), 0, 0) != 1) { nvme_puts("[nvme] io sq failed\n"); return; }
+
+    nvme_puts("[nvme] controller online, bar ");
+    nvme_hex32((u32)bar);
+    nvme_puts("\n");
+
+    u32 st = 0;
+    int rc = nvme_cmd(1, 0x02, 1, (u64)nvme_buf, 1u, 0, 0, &st);
+    if (rc != 1) {
+        nvme_puts("[nvme] read failed\n");
+        return;
+    }
+    nvme_puts("[nvme] read lba 1: ");
+    if (nvme_buf[0] == 'B' && nvme_buf[1] == 'O' && nvme_buf[2] == 'F' && nvme_buf[3] == 'S') {
+        nvme_puts("BOFS ok\n");
+    } else {
+        nvme_puts("no BOFS magic\n");
+    }
+}
+
 
 /* --- serial console (COM1) ------------------------------------------------ */
 
@@ -2232,6 +2351,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     bloodos_serial_write((const u8 *)"[boot] long mode, serial online\n", 32);
     fb_boot(multiboot_info, multiboot_magic);
     fb_report();
+    nvme_boot();
     wrmsr(0xC0000101, (u64)&cpus[0]); /* per-CPU GS before the first timer IRQ */
     timer_init();
     threads_init();

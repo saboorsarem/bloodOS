@@ -33,6 +33,15 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **NVMe driver (read path):** `boot/shim.c` gets PCI config-space access
+  (`0xCF8/0xCFC`), scans for an NVMe controller, maps BAR0 through the 3–4 GiB
+  identity window, brings the controller up with a 64-entry admin queue pair,
+  creates one IO queue pair and reads LBA 1 into a static 4 KiB buffer, reported
+  as `[nvme] controller online` / `[nvme] read lba 1: BOFS ok`.
+  `scripts/run-nvme-test.sh` boots QEMU with `-device nvme,drive=nvme0` and
+  asserts the read; a kernel built without an NVMe controller prints
+  `[nvme] no controller`.
+
 - **Linear framebuffer console and PS/2 keyboard:**
   - `boot/shim.c`: framebuffer taken from the multiboot info when present,
     otherwise Bochs VBE (1024×768×32) with the aperture read from PCI BAR0; the
