@@ -453,6 +453,75 @@ fn vfs_command(line: [u8; 96], len: u64, mut vfs: Vfs) needs { Console } {
     }
 }
 
+// --- in-kernel Blood heap: bump allocator over a fixed arena ---------------
+
+struct KHeap {
+    arena: [u8; 512]
+    used: u64
+    allocs: u64
+}
+
+fn heap_new() -> KHeap {
+    KHeap { arena: [0; 512], used: 0, allocs: 0 }
+}
+
+fn heap_alloc(mut h: KHeap, n: u64) -> u64 {
+    let sz = ((n + 7) / 8) * 8
+    if h.used + sz > 512 { return 999999 }
+    let off = h.used
+    h.used += sz
+    h.allocs += 1
+    off
+}
+
+fn heap_release(mut h: KHeap) {
+    h.used = 0
+}
+
+fn heap_store(mut h: KHeap, off: u64, v: u8) {
+    if off < 512 { h.arena[off] = v }
+}
+
+fn heap_load(h: KHeap, off: u64) -> u8 {
+    if off < 512 { return h.arena[off] }
+    0
+}
+
+fn heap_command(mut h: KHeap) needs { Console } {
+    heap_release(mut h)
+    let a = heap_alloc(mut h, 16)
+    let b = heap_alloc(mut h, 24)
+    let d = heap_alloc(mut h, 8)
+    if a == 999999 || b == 999999 || d == 999999 {
+        out("heap: arena exhausted\n")
+        return
+    }
+    heap_store(mut h, a, 65)
+    heap_store(mut h, b + 23, 66)
+    heap_store(mut h, d, 67)
+    let ok = heap_load(h, a) == 65 && heap_load(h, b + 23) == 66 && heap_load(h, d) == 67
+    out("heap: bump arena 512 bytes, ")
+    out_u64(h.allocs)
+    out(" allocations, ")
+    out_u64(h.used)
+    out(" bytes in use; offsets ")
+    out_u64(a)
+    out(" ")
+    out_u64(b)
+    out(" ")
+    out_u64(d)
+    out("\n")
+    if ok {
+        out("heap: alloc/store/load self-test ok\n")
+    } else {
+        out("heap: self-test FAILED\n")
+    }
+    let full = heap_alloc(mut h, 4096)
+    if full == 999999 {
+        out("heap: oversized request rejected\n")
+    }
+}
+
 // --- shell ----------------------------------------------------------------
 
 fn print_help() needs { Console } {
@@ -543,7 +612,7 @@ fn print_ps() needs { Console } {
     }
 }
 
-fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console } {
+fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool needs { Console } {
     let start: u64 = 0
     while start < len && line[start] == 32 { start += 1 }
     if start >= len { return true }
@@ -580,6 +649,8 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console }
         }
     } else if same_token(line, t0, "vfs") {
         vfs_command(line, len, mut vfs)
+    } else if same_token(line, t0, "heap") {
+        heap_command(mut heap)
     } else if same_token(line, t0, "ls") {
         vfs_list(vfs)
     } else if same_token(line, t0, "echo") {
@@ -662,6 +733,7 @@ fn shell() needs { Console } {
     let line: [u8; 96] = [0; 96]
     let len: u64 = 0
     let vfs = vfs_empty()
+    let heap = heap_new()
     out("\nbloodOS kernel shell — Phase 3\n")
     out("type 'help' for commands\n")
     out("bloodOS> ")
@@ -672,7 +744,7 @@ fn shell() needs { Console } {
         let ch = c.to_u8()
         if ch == 13 || ch == 10 {
             out("\n")
-            running = handle_line(line, len, mut vfs)
+            running = handle_line(line, len, mut vfs, mut heap)
             len = 0
             if running { out("bloodOS> ") }
         } else if ch == 8 || ch == 127 {

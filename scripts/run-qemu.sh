@@ -103,6 +103,7 @@ send() {
   send 'kill 1'
   send 'ps'
   send 'ticks'
+  send 'heap'
   send 'panic'
   sleep 2
 ) | timeout "$TIMEOUT" "$QEMU" \
@@ -242,6 +243,11 @@ if ! grep -Eq '^cpu 1 online 1 ticks [1-9][0-9]* idle [1-9][0-9]* ipis [1-9][0-9
   echo "FAIL: AP did not run or did not receive TLB shootdown IPIs" >&2
   exit 1
 fi
+
+# in-kernel Blood heap: bump allocator over a fixed arena, self-tested
+need "heap: bump arena 512 bytes, 3 allocations, 48 bytes in use; offsets 0 16 40"
+need "heap: alloc/store/load self-test ok"
+need "heap: oversized request rejected"
 
 # exception handler panic
 need "triggering invalid opcode (#UD) -> exception handler"

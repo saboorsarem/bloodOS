@@ -205,7 +205,7 @@ What is still BLOCKED and what Blood would need:
 | Quotas / accounting | Basic — capability masks, fixed slot/region/FD pools and a byte quota on the shell VFS (`vfs quota <bytes>`); no per-process byte accounting | resource limits per process |
 | VFS model | Flat hosted table (12 × 8 KiB) + built-in files; no directories, no persistence | real filesystems |
 | Persistent storage | Missing — all in memory / compiled in | NVMe/ATA drivers |
-| In-kernel Blood heap | Missing — the runtime allocator path is unusable in-kernel | dynamic kernel allocations |
+| In-kernel Blood heap | Partial — a Blood bump allocator over a 512-byte static arena (the `heap` shell self-test) works; kernel objects still come from fixed pools because Blood cannot allocate from a raw pointer | dynamic kernel allocations |
 
 **Next:** a per-CPU run queue fed by a LAPIC timer per AP (the APs currently idle after
 bring-up); dynamic ELF needs a relocator and more than one region.

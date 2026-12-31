@@ -181,6 +181,8 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 - Per-process address spaces, capability/quota enforcement.
 - Per-CPU run queues (APs boot with their own LAPIC timer and service TLB shootdown
   IPIs; the run queue is still BSP-only), per-process byte quotas, kernel-fault recovery.
+- In-kernel heap backed by real page frames (a 512-byte Blood bump arena exists and
+  self-tests, but kernel tables still live in fixed pools).
 - Persistent filesystem and block driver (NVMe/ATA).
 
 **Exit criterion:** a booted kernel whose shell reports real timer ticks and switches
