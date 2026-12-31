@@ -153,18 +153,22 @@ gap stays documented here until a Blood release adds the capability.
 
 ---
 
-## Phase 2 — boot achieved through a boundary; what remains blocked
+## Phase 2 — boot and scheduling achieved through a boundary; what remains blocked
 
-A real x86-64 kernel now boots in QEMU and runs a Blood serial shell. It was made
-possible not by Blood gaining a freestanding target, but by a deliberately small
-boundary outside Blood:
+A real x86-64 kernel now boots in QEMU, runs a Blood serial shell, schedules kernel
+threads preemptively on the PIT timer, serves an in-memory VFS and panics through
+real IDT exception handlers. It was made possible not by Blood gaining a freestanding
+target, but by a deliberately small boundary outside Blood:
 
 - `boot/boot.S`: multiboot header, 1 GiB identity page tables, 32→64-bit long mode,
-  GDT, TLS thread pointer, XSAVE/AVX enable.
-- `boot/shim.c`: COM1 serial, QEMU debug-exit, and the minimal libc surface the Blood
+  GDT, TLS thread pointer, XSAVE/AVX enable, exception stubs 0-31, timer stub,
+  `bloodos_context_switch`, thread trampoline.
+- `boot/shim.c`: COM1 serial, QEMU debug-exit, IDT/PIC/PIT programming, the panic
+  printer, the fixed kernel thread table, and the minimal libc surface the Blood
   runtime expects at link time (`memcpy`, `malloc`, `mmap`, `write`, `_setjmp`, …).
-- `kernel/src/kernel.blood`: the Blood kernel entry (`@export("bloodos_entry")`) plus
-  the serial shell commands (help, status, ps, ls, echo, halt).
+- `kernel/src/kernel.blood`: the Blood kernel entry (`@export("bloodos_entry")`), the
+  serial shell (help, status, ticks, ps, spawn, kill, ls, vfs, echo, panic, halt) and
+  the in-memory VFS (fixed arrays — no heap).
 - Blood 0.0.28 is asked for an x86-64 ELF `--emit staticlib`, which is linked with
   clang/lld at 1 MiB. `std.Unsafe` is not needed by the kernel logic; the extern
   service boundary (`Console`) is declared through `ffi: Ffi { symbols: [...] }`.
@@ -174,15 +178,16 @@ What is still BLOCKED and what Blood would need:
 | Need | Status | What remains blocked |
 |---|---|---|
 | Freestanding target (no libc, no runtime) | Missing — worked around with boundary | every future kernel without the shim |
-| Inline assembly / privileged intrinsics | Missing — timer IDT/PIC/PIT done in the boundary | context switch, full exception handling, `syscall` entry |
-| No-allocation runtime mode | Missing — fixed-size arrays used instead | blocking the runtime allocator path in future kernel work |
-| Raw syscall ABI / interrupt hooks | Missing | syscall layer and user-mode processes |
+| Inline assembly / privileged intrinsics | Missing — IDT/PIC/PIT, stubs and context switch done in the boundary | syscall entry, user-mode transitions, kernels written wholly in Blood |
+| No-allocation runtime mode | Missing — fixed-size arrays used instead | heap-free kernel structures are the workaround; runtime allocator path still unusable in the kernel |
+| Raw syscall ABI / interrupt/exception hooks | Missing — handlers always panic | syscall layer, user-mode processes, fault recovery |
 | Protected address spaces (paging per process) | Missing — kernel runs identity-mapped ring 0 | isolation, capability enforcement |
 | SMP / AP bring-up | Missing — single CPU only | additional cores |
-| Persistent filesystem / block driver (NVMe) | Missing — VFS model is static in-kernel | storage stack |
+| Persistent filesystem / block driver (NVMe) | Missing — VFS is volatile memory in the kernel | storage stack |
 
-Worked around today: TLS base setup and AVX-enabling in the boot stub; the runtime
-allocator path is avoided for the kernel shell (no heap allocation in the shell path).
+Worked around today: TLS base setup, AVX-enabling and interrupt/exception entry in
+the boot stub; the runtime allocator path is avoided for kernel data structures.
 
-**Next:** IDT + PIT timer + a simple round-robin switch between two kernel loops; then
-move the process table and VFS from static models into real kernel data structures.
+**Next:** the remaining kernel items are blocked on Blood gaining inline assembly and
+a freestanding target (user mode, syscall entry) and on a storage driver (persistent
+FS). Nothing further in the scheduler/exception path requires Blood changes.

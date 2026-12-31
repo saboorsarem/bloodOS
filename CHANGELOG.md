@@ -12,16 +12,24 @@ Phase 0; nothing here is released or tagged until approved.
 
 ### Added
 
-- **Bootable kernel image (Phase 2, in progress):**
+- **Bootable multiprocessing kernel image (Phases 2–3, in progress):**
   - `boot/boot.S` + `boot/shim.c` + `boot/linker.ld`: multiboot entry, x86-64
-    long-mode trampoline, COM1 serial, QEMU exit, minimal runtime boundary.
+    long-mode trampoline, COM1 serial, QEMU exit, IDT (vectors 0-31 exception stubs +
+    vector 32 PIT timer), PIC/PIT 100 Hz, panic printer, kernel thread table,
+    preemptive round-robin context switch, minimal runtime boundary.
+  - Real CPU exceptions panic: vector, name, error code, RIP (and CR2 for `#PF`) on
+    COM1, then halt through the QEMU debug-exit device.
   - `kernel/` Blood package: `@export("bloodos_entry")` prints
-    `Hello from bloodOS!` and runs a serial shell (`help`, `status`, `ps`, `ls`,
-    `echo`, `halt`).
+    `Hello from bloodOS!` and runs a serial shell (`help`, `status`, `ticks`,
+    `ps`, `spawn`, `kill N`, `ls`, `vfs mkdir|write|read|list`, `echo`,
+    `panic`, `halt`).
+  - Kernel-resident thread table and in-memory VFS (fixed-size arrays, no heap);
+    `ps` reports live thread state, tick and work counters.
   - `tools/build-kernel.sh`, `tools/build-iso.sh`, `scripts/run-qemu.sh`.
-  - CI workflow `.github/workflows/kernel.yml` builds and boots the ISO in QEMU with
-    a scripted shell session.
-  - `docs/BOOT.md` documents the boot path and the boundary.
+  - CI workflow `.github/workflows/kernel.yml` builds and boots the ISO in QEMU and
+    drives a scripted session (ticks, two spawned workers making progress, VFS
+    round-trip, `kill`, `panic`), requiring exit code 35.
+  - `docs/BOOT.md` documents the boot path, the boundary and the blocked list.
 
 - **Userspace core modules** with VM tests:
   - `bloodos.vfs` — in-memory VFS abstraction: `Vfs`, `Entry`, `NodeKind`, `mkdir`,

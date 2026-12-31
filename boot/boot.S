@@ -41,6 +41,19 @@ gdt64_ptr:
     .word gdt64_ptr - gdt64 - 1
     .long gdt64
 
+.macro EXC_NOERR num
+isr_exc\num:
+    pushq $0
+    pushq $\num
+    jmp isr_exc_common
+.endm
+
+.macro EXC_ERR num
+isr_exc\num:
+    pushq $\num
+    jmp isr_exc_common
+.endm
+
 .section .text
 .code32
 .global _start
@@ -116,12 +129,19 @@ long_mode_start:
     mov %ax, %fs
     mov %ax, %gs
 
-    mov $stack_top, %rsp
+    /* 16-byte align the stack regardless of section-relative alignment */
+    lea stack_top(%rip), %rax
+    and $-16, %rax
+    mov %rax, %rsp
     xor %rbp, %rbp
 
     /* TLS thread pointer for the Blood runtime: FS:0 holds the thread pointer,
-     * and TLS variables live at negative offsets from it. */
-    lea tls_tp(%rip), %rax
+     * and TLS variables live at negative offsets from it. Align the block and
+     * the thread pointer to 4 KiB so aligned vector stores in TLS are valid. */
+    lea tls_block(%rip), %rax
+    add $0xFFF, %rax
+    and $-4096, %rax
+    add $0x8000, %rax
     mov %rax, (%rax)
     mov $0xC0000100, %ecx             /* IA32_FS_BASE */
     mov %rax, %rdx
@@ -135,6 +155,83 @@ long_mode_start:
 hang:
     hlt
     jmp hang
+
+/* Exception and timer entry points (64-bit). */
+
+.section .text
+.code64
+
+EXC_NOERR 0
+EXC_NOERR 1
+EXC_NOERR 2
+EXC_NOERR 3
+EXC_NOERR 4
+EXC_NOERR 5
+EXC_NOERR 6
+EXC_NOERR 7
+EXC_ERR   8
+EXC_NOERR 9
+EXC_ERR   10
+EXC_ERR   11
+EXC_ERR   12
+EXC_ERR   13
+EXC_ERR   14
+EXC_NOERR 15
+EXC_NOERR 16
+EXC_ERR   17
+EXC_NOERR 18
+EXC_NOERR 19
+EXC_NOERR 20
+EXC_ERR   21
+EXC_NOERR 22
+EXC_NOERR 23
+EXC_NOERR 24
+EXC_NOERR 25
+EXC_NOERR 26
+EXC_NOERR 27
+EXC_NOERR 28
+EXC_ERR   29
+EXC_ERR   30
+EXC_NOERR 31
+
+isr_exc_common:
+    push %rax
+    push %rbx
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %rbp
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov 15*8(%rsp), %rdi        /* vector */
+    mov 16*8(%rsp), %rsi        /* error code */
+    mov 17*8(%rsp), %rdx        /* RIP */
+    call bloodos_exception_handler
+1:  cli
+    hlt
+    jmp 1b
+
+.section .rodata
+.global bloodos_exc_table
+bloodos_exc_table:
+    .quad isr_exc0, isr_exc1, isr_exc2, isr_exc3
+    .quad isr_exc4, isr_exc5, isr_exc6, isr_exc7
+    .quad isr_exc8, isr_exc9, isr_exc10, isr_exc11
+    .quad isr_exc12, isr_exc13, isr_exc14, isr_exc15
+    .quad isr_exc16, isr_exc17, isr_exc18, isr_exc19
+    .quad isr_exc20, isr_exc21, isr_exc22, isr_exc23
+    .quad isr_exc24, isr_exc25, isr_exc26, isr_exc27
+    .quad isr_exc28, isr_exc29, isr_exc30, isr_exc31
+
+.section .text
+.code64
 
 /* Timer interrupt entry (vector 32 = irq0 via PIC remap). Saves caller-saved
  * registers, calls the C tick handler, restores and returns from interrupt. */
@@ -160,3 +257,33 @@ isr_timer:
     pop %rcx
     pop %rax
     iretq
+
+/* u64 bloodos_context_switch(u64 *save_rsp, u64 new_rsp)
+ * Saves the callee-saved registers of the outgoing thread on its own stack,
+ * parks its RSP in *save_rsp, then resumes the incoming thread. */
+.global bloodos_context_switch
+bloodos_context_switch:
+    push %rbx
+    push %rbp
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, (%rdi)
+    mov %rsi, %rsp
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbp
+    pop %rbx
+    ret
+
+/* First instruction of every fresh kernel thread. R12 holds its slot index. */
+.global bloodos_thread_trampoline
+bloodos_thread_trampoline:
+    sti                     /* fresh threads start inside an interrupt gate: IF=0 */
+    mov %r12, %rdi
+    call bloodos_thread_entry
+1:  hlt
+    jmp 1b

@@ -135,22 +135,35 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 
 ---
 
-## Phase 2 — status update (bootable kernel image)
+## Phase 2 — status update (multiprocessing kernel image)
 
 **Delivered on `main` (unreleased):**
 - A real x86-64 kernel image that boots in QEMU via a GRUB multiboot ISO:
-  `boot/boot.S` (long-mode trampoline), `boot/shim.c` (serial + minimal runtime
-  boundary), `kernel/src/kernel.blood` (Blood kernel entry + serial shell).
-- Serial shell commands: `help`, `status`, `ps`, `ls`, `echo`, `halt`.
-- CI job `Kernel x86-64 (check, lint, build, QEMU boot)` builds the image, builds the
-  ISO, boots it in QEMU, drives the shell over serial and requires exit code 33 from
-  the kernel's `halt`.
+  `boot/boot.S` (long-mode trampoline, exception/timer stubs, context switch),
+  `boot/shim.c` (serial, IDT/PIC/PIT, panic printer, thread table, runtime
+  boundary), `kernel/src/kernel.blood` (Blood kernel entry, shell, VFS).
+- PIT timer at 100 Hz on IDT vector 32, driving a preemptive round-robin scheduler
+  (`bloodos_context_switch`) over kernel threads with per-thread tick and work
+  counters.
+- IDT vectors 0-31 installed: on any CPU exception the kernel prints the vector,
+  its name, the error code, RIP (and CR2 for #PF) and halts; the shell's `panic`
+  command triggers #UD as the test path.
+- Shell commands: `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
+  `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
+- Kernel-resident process table (6 thread slots) and an in-memory VFS (8 entries,
+  16-byte paths, 24-byte data), both fixed-size arrays with no heap allocation.
+- CI job `Kernel x86-64 (check, lint, build, QEMU boot)` builds, lints, builds the
+  ISO, boots it in QEMU and drives the scripted session: ticks, two spawned workers
+  making counter progress, VFS round-trip, `kill`, then `panic`; requires exit
+  code 35.
 
-**Not yet delivered (still blocked / static):**
-- IDT, PIT/timer interrupt, preemptive round-robin scheduler.
-- Per-process address spaces and capability/quota enforcement (models only).
-- In-memory VFS inside the kernel (currently static `ls` output) and NVMe/persistent FS.
+**Not yet delivered (still BLOCKED / static):**
+- Ring-3 user mode, a syscall entry path and a user/kernel boundary.
+- Per-process address spaces, capability/quota enforcement.
+- Exception recovery (handlers always panic and halt).
+- Persistent filesystem and block driver (NVMe/ATA).
 - SMP bring-up.
 
 **Exit criterion:** a booted kernel whose shell reports real timer ticks and switches
-between two runnable kernel tasks. **Partially met — boot and shell only.**
+between two runnable kernel tasks. **Met for kernel threads (preemptive round-robin);
+user-mode processes remain blocked on Blood inline assembly/freestanding support.**

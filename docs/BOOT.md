@@ -1,27 +1,28 @@
 # BOOT — how the bloodOS kernel boots
 
-This is the Phase 2 boot path. It is real: the kernel image builds from Blood 0.0.28
-sources plus a minimal assembly/C boundary, boots under QEMU x86-64, and prints
-`Hello from bloodOS!` on the serial console before exiting through the QEMU debug-exit
-device. Nothing in this document is a simulation unless it says so.
+This is the Phase 3 multiprocessing kernel image. It is real: the kernel builds from
+Blood 0.0.28 sources plus a minimal assembly/C hardware boundary, boots under QEMU
+x86-64, prints `Hello from bloodOS!` on the serial console, runs a preemptive
+round-robin scheduler over kernel threads, serves an in-memory VFS from the shell, and
+panics through real IDT exception handlers. Nothing in this document is a simulation
+unless it says so.
 
 ## What is real today
 
-- `boot/boot.S` — multiboot header and a 32-bit to 64-bit long-mode trampoline. It
-  zeroes `.bss`, builds a 1 GiB identity map with 2 MiB pages, enables PAE, SSE,
-  OSXSAVE/AVX state, sets up the GDT and a TLS thread pointer, then calls the Blood
-  entry.
-- `kernel/` — a Blood package (`bloodos.kernel`) whose `@export("bloodos_entry")`
-  function is the kernel entry. It calls the console boundary and exits QEMU.
-- `boot/shim.c` — a freestanding boundary file: COM1 serial, QEMU exit, and the minimal
-  C library surface the Blood runtime links against. It contains no kernel policy.
-- `boot/linker.ld` — loads the ELF at 1 MiB (multiboot convention) and lays out
-  `.boot`, `.text`, `.rodata`, `.data`, `.bss`.
-- `tools/build-kernel.sh` — builds the Blood static library, compiles the boot files
-  and links `build/kernel/kernel.elf`.
-- `scripts/run-qemu.sh` — boots the image in QEMU and fails unless the serial log
-  contains `Hello from bloodOS!` and the kernel exits via the debug-exit device.
-- `.github/workflows/kernel.yml` — runs the build and the QEMU boot test on every push.
+- `boot/boot.S` — multiboot header, the 32→64-bit long-mode trampoline (1 GiB
+  identity map, 2 MiB pages, GDT, TLS base, OSXSAVE/AVX), 32 exception stubs
+  (`isr_exc0..31`), the timer entry (`isr_timer`), `bloodos_context_switch` and the
+  fresh-thread trampoline (`bloodos_thread_trampoline`).
+- `boot/shim.c` — a freestanding hardware boundary: COM1 serial, QEMU exit, the IDT
+  (vectors 0-31 → exception stubs, vector 32 → PIT timer), the PIC/PIT, the panic
+  printer, the kernel thread table with its context-switch glue, and the minimal C
+  library surface the Blood runtime links against.
+- `kernel/src/kernel.blood` — the Blood kernel: the serial shell, the command
+  dispatch, the in-memory VFS (fixed-size table, no heap) and the `ps`/`spawn`/
+  `kill`/`ticks`/`panic`/`vfs` commands. All kernel policy lives here.
+- `boot/linker.ld` — loads the ELF at 1 MiB (multiboot convention).
+- `tools/build-kernel.sh`, `tools/build-iso.sh`, `scripts/run-qemu.sh`,
+  `.github/workflows/kernel.yml` — build, GRUB ISO, scripted QEMU boot test and CI.
 
 ## Boot sequence
 
@@ -36,47 +37,73 @@ boot/boot.S : _start (32-bit)
    ▼
 boot/boot.S : long_mode_start (64-bit)
    │  stack · TLS block + FS base (MSR 0xC0000100)
-   │  call bloodos_boot_init(multiboot_info, magic)   [shim: serial init]
+   │  call bloodos_boot_init(multiboot_info, magic)
+   │     [shim: serial init, IDT (0-31 + timer 32), PIC remap, PIT 100 Hz,
+   │      thread table: slot 0 = shell thread, scheduling enabled]
    │  call bloodos_entry()                            [Blood kernel]
    ▼
 kernel/src/kernel.blood : entry()
    │  Console.puts("Hello from bloodOS!")
-   │  Console.exit(0x10)  → QEMU debug-exit
+   │  shell(): read a line on COM1 → dispatch command
+   ▼
+PIT IRQ0 (vector 32) every 10 ms → bloodos_timer_isr
+   │  ticks++ · thread ticks++ · EOI
+   │  every 5 ticks: round-robin pick next live thread, bloodos_context_switch()
+   ▼
+halt → bloodos_qemu_exit(0x10) → QEMU debug-exit code 33
+panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → exit 0x11 (35)
 ```
+
+## What the kernel really does now
+
+- **Exception handlers.** IDT vectors 0-31 point at real stubs that push the vector
+  and error code and call `bloodos_exception_handler(vector, errcode, rip)`. The
+  handler prints the vector index and name, the error code, `RIP` (and `CR2` for
+  `#PF`) on COM1 and then halts the machine with QEMU exit code 0x11. Exceptions are
+  not recovered from — they panic. The `panic` shell command executes `ud2` and is
+  the test path.
+- **Timer and scheduler.** The PIT fires at 100 Hz on vector 32. `bloodos_timer_isr`
+  counts ticks, charges the running thread's tick counter, sends the PIC EOI and, every
+  5 ticks, picks the next live thread round-robin and swaps the whole callee-saved
+  register set with `bloodos_context_switch`. New threads start on their own 16 KiB
+  stack in `bloodos_thread_entry` (a counter-increment loop), which re-enables
+  interrupts before running. The shell is slot 0 (`shell`); `spawn` adds a
+  `worker`.
+- **Process table.** A fixed 6-slot kernel thread table lives in `boot/shim.c`
+  (identity: index, pid, state ready/running/exited, ticks, work counter, name). The
+  Blood `ps` command reads it through the boundary, and `spawn`/`kill` drive it.
+- **In-memory VFS.** A fixed 8-entry flat table in Blood (`VEntry`: 16-byte path,
+  24-byte data, kind dir/file) implements `vfs mkdir`, `vfs write`, `vfs read`,
+  `vfs list` and `ls`. It is volatile and has no directories beyond the flat name.
+- **Shell commands:** `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
+  `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
 
 ## Why there is assembly and C at all
 
 Blood 0.0.28 compiles for host targets (Linux, macOS, Windows, wasm32) and has no
 freestanding target, no inline assembly, no custom entry point and no way to control
-the linker layout from Blood. The kernel therefore uses the smallest possible
-hardware boundary outside Blood:
+the linker layout from Blood. The kernel therefore uses the smallest possible hardware
+boundary outside Blood:
 
 - **Assembly (`boot/boot.S`)**: multiboot header, page tables, long-mode transition,
-  GDT, TLS base.
-- **C (`boot/shim.c`)**: serial port access, debug-exit, and the C library symbols the
-  Blood runtime expects at link time (`memcpy`, `malloc`, `write`, …).
+  GDT, TLS base, descriptor-table stubs for exceptions/timer, context switch and the
+  thread entry trampoline.
+- **C (`boot/shim.c`)**: serial port access, debug-exit, IDT/PIC/PIT programming,
+  the panic printer, thread-table storage and the C library symbols the Blood runtime
+  expects at link time (`memcpy`, `malloc`, `write`, …).
 
-Everything else — the kernel entry and the console calls it makes — is Blood.
+Kernel policy — the shell, command dispatch, the VFS and all thread decisions surfaced
+in `ps` — is Blood. The boundary is intentionally small.
 
-The Blood runtime expects a TLS thread pointer: it reads `%fs:0` and uses negative
-offsets for thread-local state. The boot stub sets `FS_BASE` to a static TLS block
-before the first Blood call. Blood 0.0.28 also emits AVX/BMI instructions, so the boot
-stub enables OSXSAVE and sets XCR0 to x87+SSE+AVX, and QEMU is run with `-cpu max`.
-
-## What a Blood kernel needs that 0.0.28 does not provide
-
-- A freestanding target (no libc, no runtime prologue).
-- A custom entry point + linker layout from Blood itself.
-- Inline assembly/intrinsics for `lgdt`, `lidt`, `iretq`, `syscall`, `in`/`out`, `hlt`.
-- A no-allocation runtime mode or explicit allocator hooks.
-- A documented way to run without the host runtime's TLS/arena setup.
-
-Until those exist, the kernel boots through this boundary. The boundary is intentionally
-small and every symbol in it is listed above; no GPL or third-party OS code is used.
+The Blood runtime expects a TLS thread pointer and emits AVX/BMI, so the boot stub sets
+`FS_BASE` and enables OSXSAVE/XCR0, and QEMU runs with `-cpu max`. Kernel data
+structures avoid the Blood heap (which the runtime's allocator path does not service
+inside the kernel): fixed-size arrays only.
 
 ## Build and boot locally
 
-Requirements: Blood 0.0.28, clang/lld (LLVM), QEMU (`qemu-system-x86_64`), and for the ISO: `grub-mkrescue` (package `grub-pc-bin` + `xorriso`).
+Requirements: Blood 0.0.28, clang/lld (LLVM), QEMU (`qemu-system-x86_64`), and for
+the ISO: `grub-mkrescue`.
 
 ```bash
 bash tools/build-kernel.sh
@@ -84,21 +111,25 @@ bash tools/build-iso.sh
 bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
 
-The boot test drives the serial shell over stdin (`help`, `status`, `ps`, `ls`, `echo hi`, `halt`) and requires the kernel to exit via the QEMU debug-exit device.
+`scripts/run-qemu.sh` types a scripted session one character at a time (the UART FIFO
+is 16 bytes): `help`, `status`, `ticks`, `spawn` ×2, `ps`, `vfs mkdir`,
+`vfs write`, `vfs read`, `vfs list`, `ls`, `ps`, `kill 1`, `ps`, `ticks`,
+`panic`. It asserts real ticks, worker threads with non-zero tick and work counters,
+an `exited` thread after `kill`, the VFS round-trip, and the `#UD` panic output,
+and requires QEMU exit code 35 (the panic path).
 
-Expected output:
+## What is NOT real yet (honest BLOCKED list)
 
-```
-[boot] long mode, serial online
-Hello from bloodOS!
-ok - bloodOS kernel booted in QEMU and printed the banner
-```
-
-## What is NOT real yet
-
-- The IDT holds only the timer vector (32); there is no general exception/interrupt handling and no preemptive scheduler. A PIT timer increments a tick counter exposed in the shell's `status`.
-- No isolated address spaces or privilege separation: kernel code runs in ring 0 with
-  identity-mapped pages.
-- No process model, filesystem, block device or shell in the kernel yet (those remain
-  userspace/simulation work from Phase 1; moving them into the kernel is the next step).
-- No SMP.
+- **User mode / ring 3**: there is no privilege separation, no `syscall`/sysret path
+  and no system call ABI; everything runs in ring 0.
+- **Protected address spaces**: one identity-mapped 1 GiB map for everything; no
+  per-process page tables, no capability or quota enforcement.
+- **Exception recovery**: handlers always panic and halt; there is no fault recovery,
+  no signal-like delivery and no demand paging.
+- **Persistent storage**: the VFS is volatile memory; no NVMe/ATA driver, no
+  filesystem on disk.
+- **SMP**: single CPU only; no AP bring-up, no locking beyond interrupt masking.
+- **Preemption fidelity**: all kernel threads share one TLS block and one address
+  space; `kill` marks a thread exited but does not reclaim its stack or run cleanup.
+- **Runtime allocator**: the Blood heap does not work inside the kernel; all kernel
+  data structures are fixed-size arrays.

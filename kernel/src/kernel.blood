@@ -6,6 +6,16 @@ extern service Console {
     fn getc() -> i64 = "bloodos_serial_getc"
     fn exit(code: u64) = "bloodos_qemu_exit"
     fn ticks() -> u64 = "bloodos_timer_ticks"
+    fn panic() = "bloodos_panic_trigger"
+    fn thread_count() -> u64 = "bloodos_thread_count"
+    fn thread_current() -> u64 = "bloodos_thread_current"
+    fn thread_id(i: u64) -> u64 = "bloodos_thread_id"
+    fn thread_state(i: u64) -> u64 = "bloodos_thread_state"
+    fn thread_ticks(i: u64) -> u64 = "bloodos_thread_ticks"
+    fn thread_counter(i: u64) -> u64 = "bloodos_thread_counter"
+    fn thread_name(i: u64) -> std.ffi.CStr = "bloodos_thread_name"
+    fn spawn_worker() -> u64 = "bloodos_spawn_worker"
+    fn kill_thread(i: u64) -> u64 = "bloodos_kill_thread"
 }
 
 fn out(text: str) needs { Console } {
@@ -29,71 +39,394 @@ fn out_u64(value: u64) needs { Console } {
     let _ = Console.write(digits[i..24])
 }
 
-fn print_help() needs { Console } {
-    out("commands:\n")
-    out("  help    this text\n")
-    out("  status  kernel boot state\n")
-    out("  ps      static process model\n")
-    out("  ls      in-memory VFS model\n")
-    out("  echo X  print X\n")
-    out("  halt    stop the kernel (QEMU exit)\n")
+struct Buff {
+    data: [u8; 64]
+    len: u64
 }
 
-fn print_status() needs { Console } {
-    out("bloodOS kernel: phase-2 boot image\n")
+@derive(Copy)
+struct Span {
+    start: u64
+    end: u64
+}
+
+fn skip_spaces(line: [u8; 96], from: u64, len: u64) -> u64 {
+    let i = from
+    while i < len && line[i] == 32 { i += 1 }
+    i
+}
+
+fn token(line: [u8; 96], len: u64, n: u64) -> Span {
+    let i = skip_spaces(line, 0, len)
+    let k: u64 = 0
+    while k < n && i < len {
+        while i < len && line[i] != 32 { i += 1 }
+        i = skip_spaces(line, i, len)
+        k += 1
+    }
+    let start = i
+    while i < len && line[i] != 32 { i += 1 }
+    Span { start: start, end: i }
+}
+
+fn token_buff(line: [u8; 96], len: u64, n: u64) -> Buff {
+    let b = Buff { data: [0; 64], len: 0 }
+    let sp = token(line, len, n)
+    let i = sp.start
+    while i < sp.end {
+        if b.len < 64 {
+            b.data[b.len] = line[i]
+            b.len += 1
+        }
+        i += 1
+    }
+    b
+}
+
+fn tail_buff(line: [u8; 96], len: u64, from: u64) -> Buff {
+    let b = Buff { data: [0; 64], len: 0 }
+    let i = skip_spaces(line, from, len)
+    while i < len {
+        if b.len < 64 {
+            b.data[b.len] = line[i]
+            b.len += 1
+        }
+        i += 1
+    }
+    b
+}
+
+fn same_token(line: [u8; 96], sp: Span, word: str) -> bool {
+    if sp.end - sp.start != word.len() { return false }
+    let i: u64 = 0
+    while i < word.len() {
+        if line[sp.start + i] != word.byte(i) { return false }
+        i += 1
+    }
+    true
+}
+
+fn write_buff(b: Buff) needs { Console } {
+    let _ = Console.write(b.data[0..b.len])
+}
+
+fn parse_u64(b: Buff) -> u64 {
+    if b.len == 0 { return 999999 }
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < b.len {
+        let ch = b.data[i]
+        if ch < 48 || ch > 57 { return 999999 }
+        v = v * 10 + (ch - 48).to_u64()
+        i += 1
+    }
+    v
+}
+
+// --- in-memory VFS: flat namespace, fixed table, no persistence -----------
+
+@derive(Copy)
+struct VEntry {
+    path: [u8; 16]
+    path_len: u64
+    data: [u8; 24]
+    data_len: u64
+    kind: u64
+}
+
+struct Vfs {
+    entries: [VEntry; 8]
+    count: u64
+}
+
+fn vfs_empty() -> Vfs {
+    Vfs { entries: [VEntry { path: [0; 16], path_len: 0, data: [0; 24], data_len: 0, kind: 0 }; 8], count: 0 }
+}
+
+fn vfs_find(vfs: Vfs, name: Buff) -> u64 {
+    let i: u64 = 0
+    while i < vfs.count {
+        if vfs.entries[i].path_len == name.len {
+            let same = true
+            let j: u64 = 0
+            while j < name.len {
+                if vfs.entries[i].path[j] != name.data[j] { same = false }
+                j += 1
+            }
+            if same { return i }
+        }
+        i += 1
+    }
+    999
+}
+
+fn vfs_mkdir(mut vfs: Vfs, name: Buff) needs { Console } {
+    if name.len == 0 {
+        out("usage: vfs mkdir <path>\n")
+        return
+    }
+    if name.len > 16 {
+        out("vfs: path too long (max 16)\n")
+        return
+    }
+    if vfs.count >= 8 {
+        out("vfs: table full (max 8 entries)\n")
+        return
+    }
+    if vfs_find(vfs, name) != 999 {
+        out("vfs: already exists: ")
+        write_buff(name)
+        out("\n")
+        return
+    }
+    let slot = vfs.count
+    let i: u64 = 0
+    while i < name.len {
+        vfs.entries[slot].path[i] = name.data[i]
+        i += 1
+    }
+    vfs.entries[slot].path_len = name.len
+    vfs.entries[slot].kind = 1
+    vfs.entries[slot].data_len = 0
+    vfs.count += 1
+    out("vfs: mkdir ")
+    write_buff(name)
+    out("\n")
+}
+
+fn vfs_write(mut vfs: Vfs, line: [u8; 96], len: u64, name: Buff, payload: Buff) needs { Console } {
+    if name.len == 0 || name.len > 16 {
+        out("usage: vfs write <path> <text> (path max 16)\n")
+        return
+    }
+    if payload.len > 24 {
+        out("vfs: write payload too long (max 24)\n")
+        return
+    }
+    let idx = vfs_find(vfs, name)
+    if idx == 999 {
+        if vfs.count >= 8 {
+            out("vfs: table full (max 8 entries)\n")
+            return
+        }
+        let slot = vfs.count
+        let i: u64 = 0
+        while i < name.len {
+            vfs.entries[slot].path[i] = name.data[i]
+            i += 1
+        }
+        vfs.entries[slot].path_len = name.len
+        vfs.entries[slot].kind = 2
+        vfs.entries[slot].data_len = payload.len
+        let j: u64 = 0
+        while j < payload.len {
+            vfs.entries[slot].data[j] = payload.data[j]
+            j += 1
+        }
+        vfs.count += 1
+        out("vfs: wrote ")
+        out_u64(payload.len)
+        out(" byte(s) to ")
+        write_buff(name)
+        out("\n")
+        return
+    }
+    if vfs.entries[idx].kind == 1 {
+        out("vfs: is a directory: ")
+        write_buff(name)
+        out("\n")
+        return
+    }
+    vfs.entries[idx].data_len = payload.len
+    let j: u64 = 0
+    while j < payload.len {
+        vfs.entries[idx].data[j] = payload.data[j]
+        j += 1
+    }
+    let _ = line
+    out("vfs: wrote ")
+    out_u64(payload.len)
+    out(" byte(s) to ")
+    write_buff(name)
+    out("\n")
+}
+
+fn vfs_read(vfs: Vfs, name: Buff) needs { Console } {
+    if name.len == 0 {
+        out("usage: vfs read <path>\n")
+        return
+    }
+    let idx = vfs_find(vfs, name)
+    if idx == 999 {
+        out("vfs: no such entry: ")
+        write_buff(name)
+        out("\n")
+        return
+    }
+    if vfs.entries[idx].kind == 1 {
+        out("vfs: is a directory: ")
+        write_buff(name)
+        out("\n")
+        return
+    }
+    out("vfs: ")
+    write_buff(name)
+    out(" = ")
+    let _ = Console.write(vfs.entries[idx].data[0..vfs.entries[idx].data_len])
+    out("\n")
+}
+
+fn vfs_list(vfs: Vfs) needs { Console } {
+    out("vfs: / (")
+    out_u64(vfs.count)
+    out(" entries)\n")
+    let i: u64 = 0
+    while i < vfs.count {
+        if vfs.entries[i].kind == 1 {
+            out("  dir   ")
+        } else {
+            out("  file  ")
+        }
+        let _ = Console.write(vfs.entries[i].path[0..vfs.entries[i].path_len])
+        out("  ")
+        out_u64(vfs.entries[i].data_len)
+        out(" bytes\n")
+        i += 1
+    }
+}
+
+fn vfs_command(line: [u8; 96], len: u64, mut vfs: Vfs) needs { Console } {
+    let sub = token(line, len, 1)
+    if same_token(line, sub, "mkdir") {
+        vfs_mkdir(mut vfs, token_buff(line, len, 2))
+    } else if same_token(line, sub, "write") {
+        let name = token_buff(line, len, 2)
+        let payload = tail_buff(line, len, token(line, len, 2).end)
+        vfs_write(mut vfs, line, len, name, payload)
+    } else if same_token(line, sub, "read") {
+        vfs_read(vfs, token_buff(line, len, 2))
+    } else if same_token(line, sub, "list") {
+        vfs_list(vfs)
+    } else {
+        out("usage: vfs mkdir|write|read|list\n")
+    }
+}
+
+// --- shell ----------------------------------------------------------------
+
+fn print_help() needs { Console } {
+    out("commands:\n")
+    out("  help                     this text\n")
+    out("  status                   kernel boot state\n")
+    out("  ticks                    timer tick counter\n")
+    out("  ps                       kernel thread table\n")
+    out("  spawn                    start a worker thread\n")
+    out("  kill N                   kill thread index N\n")
+    out("  ls                       list the in-memory VFS\n")
+    out("  vfs mkdir P              create entry P\n")
+    out("  vfs write P TEXT         write TEXT to file P\n")
+    out("  vfs read P               print file P\n")
+    out("  vfs list                 list the in-memory VFS\n")
+    out("  echo X                   print X\n")
+    out("  panic                    trigger #UD and the panic handler\n")
+    out("  halt                     stop the kernel (QEMU exit)\n")
+}
+
+fn state_name(s: u64) -> str {
+    if s == 1 { return "running" }
+    if s == 2 { return "exited" }
+    "ready"
+}
+
+fn print_status(vfs: Vfs) needs { Console } {
+    out("bloodOS kernel: phase-3 multiprocessing image\n")
     out("mode:           ring 0, identity-mapped 1 GiB, single CPU\n")
     out("timer:          PIT timer on IDT vector 32 (irq0)\n")
     out("ticks:          ")
     out_u64(Console.ticks())
     out("\n")
-    out("scheduler:      not running yet (tick counter only)\n")
-    out("vfs:            static in-memory model\n")
-    out("processes:      static model (see ps)\n")
+    out("scheduler:      round-robin every 5 timer ticks (preemptive)\n")
+    out("threads:        ")
+    out_u64(Console.thread_count())
+    out("\n")
+    out("exceptions:     IDT vectors 0-31 installed, panic then halt\n")
+    out("vfs:            in-memory, ")
+    out_u64(vfs.count)
+    out(" / 8 entries, volatile\n")
     out("kernel heap:    bump allocator provided by the boot shim\n")
 }
 
 fn print_ps() needs { Console } {
-    out("PID  PPID STATE    NAME\n")
-    out("1    0    running  bloodos-kernel\n")
-    out("2    1    ready    shell\n")
-    out("3    1    ready    worker\n")
+    out("IDX PID STATE TICKS COUNTER NAME\n")
+    let n = Console.thread_count()
+    let i: u64 = 0
+    while i < n {
+        out_u64(i)
+        out(" ")
+        out_u64(Console.thread_id(i))
+        out(" ")
+        out(state_name(Console.thread_state(i)))
+        out(" ")
+        out_u64(Console.thread_ticks(i))
+        out(" ")
+        out_u64(Console.thread_counter(i))
+        out(" ")
+        let _ = Console.puts(Console.thread_name(i))
+        out("\n")
+        i += 1
+    }
 }
 
-fn print_ls() needs { Console } {
-    out("/\n")
-    out("  etc/\n")
-    out("    motd          20 bytes\n")
-    out("  var/\n")
-    out("    log/\n")
-    out("      boot.log    12 bytes\n")
-}
-
-fn handle_line(line: [u8; 96], len: u64) -> bool needs { Console } {
+fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console } {
     let start: u64 = 0
     while start < len && line[start] == 32 { start += 1 }
     if start >= len { return true }
-    let c = line[start]
-    // first character selects the command; 'h' needs a second look (help vs halt)
-    if c == 104 {
-        if start + 1 < len && line[start + 1] == 97 {
-            out("halting\n")
-            Console.exit(0x10)
-        }
+    let t0 = token(line, len, 0)
+    if same_token(line, t0, "help") {
         print_help()
-    }
-    else if c == 115 { print_status() }
-    else if c == 112 { print_ps() }
-    else if c == 108 { print_ls() }
-    else if c == 113 {
+    } else if same_token(line, t0, "status") {
+        print_status(vfs)
+    } else if same_token(line, t0, "ticks") {
+        out("ticks: ")
+        out_u64(Console.ticks())
+        out("\n")
+    } else if same_token(line, t0, "ps") {
+        print_ps()
+    } else if same_token(line, t0, "spawn") {
+        let id = Console.spawn_worker()
+        if id == 0 {
+            out("spawn failed: thread table full\n")
+        } else {
+            out("spawned pid ")
+            out_u64(id)
+            out("\n")
+        }
+    } else if same_token(line, t0, "kill") {
+        let idx = parse_u64(token_buff(line, len, 1))
+        if idx == 999999 {
+            out("usage: kill <thread index>\n")
+        } else if Console.kill_thread(idx) == 1 {
+            out("killed thread index ")
+            out_u64(idx)
+            out("\n")
+        } else {
+            out("kill failed (bad index, current thread, or already exited)\n")
+        }
+    } else if same_token(line, t0, "vfs") {
+        vfs_command(line, len, mut vfs)
+    } else if same_token(line, t0, "ls") {
+        vfs_list(vfs)
+    } else if same_token(line, t0, "echo") {
+        out("echo: ")
+        write_buff(tail_buff(line, len, t0.end))
+        out("\n")
+    } else if same_token(line, t0, "panic") {
+        out("triggering invalid opcode (#UD) -> exception handler\n")
+        Console.panic()
+    } else if same_token(line, t0, "halt") || same_token(line, t0, "quit") {
         out("halting\n")
         Console.exit(0x10)
-    }
-    else if c == 101 {
-        out("echo: ")
-        if start + 5 <= len { let _ = Console.write(line[(start + 5)..len]) }
-        out("\n")
-    }
-    else {
+    } else {
         out("unknown command (try help)\n")
     }
     true
@@ -102,7 +435,8 @@ fn handle_line(line: [u8; 96], len: u64) -> bool needs { Console } {
 fn shell() needs { Console } {
     let line: [u8; 96] = [0; 96]
     let len: u64 = 0
-    out("\nbloodOS kernel shell — Phase 2\n")
+    let vfs = vfs_empty()
+    out("\nbloodOS kernel shell — Phase 3\n")
     out("type 'help' for commands\n")
     out("bloodOS> ")
     let running = true
@@ -112,7 +446,7 @@ fn shell() needs { Console } {
         let ch = c.to_u8()
         if ch == 13 || ch == 10 {
             out("\n")
-            running = handle_line(line, len)
+            running = handle_line(line, len, mut vfs)
             len = 0
             if running { out("bloodOS> ") }
         } else if ch == 8 || ch == 127 {

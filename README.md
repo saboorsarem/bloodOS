@@ -1,8 +1,8 @@
 # bloodOS
 
-**A phased, pure-Blood operating-system project. Phase 2 now boots a real x86-64 kernel image in QEMU — the Blood kernel prints `Hello from bloodOS!` and runs a serial shell — while the userspace CLI remains separate. There is a PIT timer interrupt and a serial shell; no scheduler, process isolation or block storage yet.**
+**A phased, pure-Blood operating-system project. Phase 3 boots a real x86-64 kernel image in QEMU — the Blood kernel prints `Hello from bloodOS!`, runs a preemptive round-robin scheduler over kernel threads, serves an in-memory VFS from its serial shell, and panics through real IDT exception handlers — while the userspace CLI remains separate. There is no user mode, no per-process address space and no block storage yet.**
 
-bloodOS is an attempt to build an operating system in [Blood](https://github.com/anomalyco/blood) 0.0.28 and nothing else: no C, no Rust, no TypeScript, no Node, no FFI. v0.1.0 is the Phase 0 release (userspace utilities, 13 VM tests, prepared from the Phase 0 commit `aa91d75`). Phase 2 (in progress) adds a real bootable kernel image: `boot/` (multiboot trampoline + minimal shim), `kernel/` (Blood kernel entry + serial shell) and `tools/` + `scripts/` (build, ISO, QEMU boot test). Phase 1 — unreleased and on `main` only — adds the layer an OS runtime would actually sit on — an in-memory VFS abstraction, a process table, host configuration facts, a shell/pipeline mode — plus userspace prototypes of kernel-shaped pieces (allocator, ring buffer, round-robin scheduler, syscall dispatch). It says out loud what the toolchain cannot do yet.
+bloodOS is an attempt to build an operating system in [Blood](https://github.com/anomalyco/blood) 0.0.28 and nothing else: no C, no Rust, no TypeScript, no Node, no FFI. v0.1.0 is the Phase 0 release (userspace utilities, 13 VM tests, prepared from the Phase 0 commit `aa91d75`). Phases 2–3 (in progress) add a real bootable multiprocessing kernel image: `boot/` (multiboot trampoline + minimal hardware boundary), `kernel/` (Blood kernel: shell, scheduler policy, in-memory VFS) and `tools/` + `scripts/` (build, ISO, QEMU boot test). Phase 1 — unreleased and on `main` only — adds the layer an OS runtime would actually sit on — an in-memory VFS abstraction, a process table, host configuration facts, a shell/pipeline mode — plus userspace prototypes of kernel-shaped pieces (allocator, ring buffer, round-robin scheduler, syscall dispatch). It says out loud what the toolchain cannot do yet.
 
 ```
 $ bloodos info
@@ -70,7 +70,7 @@ bash tests/integration.sh ./bloodos  # integration suite
 
 Linking a native binary needs a C toolchain for the final link step (clang 18 was used during development); the Blood sources themselves never call C directly — the standard library wires the host through `std.sys.*` services.
 
-## Boot the kernel (Phase 2)
+## Boot the kernel (Phase 3)
 
 Requirements: Blood 0.0.28, clang/lld, QEMU, and for the ISO: `grub-mkrescue` (`grub-pc-bin`, `xorriso`).
 
@@ -85,19 +85,21 @@ Expected serial output:
 ```
 [boot] long mode, serial online
 Hello from bloodOS!
-bloodOS kernel shell — Phase 2
+bloodOS kernel shell — Phase 3
 type 'help' for commands
-bloodOS> help
-commands:
-  help    this text
-  status  kernel boot state
-  ps      static process model
-  ls      in-memory VFS model
-  echo X  print X
-  halt    stop the kernel (QEMU exit)
+bloodOS> ps
+IDX PID STATE TICKS COUNTER NAME
+0 1 running 1024 0 shell
+1 2 ready 365 17722406 worker
+2 3 exited 335 16006526 worker
 ```
 
-The kernel shell is real (serial input, in-kernel command handling, QEMU exit); its `ps` and `ls` answers are static models until the process table and VFS move into the kernel. See [docs/BOOT.md](docs/BOOT.md) for the boot sequence and the hardware boundary.
+The kernel shell is real: serial input, in-kernel command dispatch, a PIT-driven
+preemptive round-robin scheduler switching kernel threads (`spawn`, `kill`, `ps`,
+`ticks`), an in-memory VFS (`vfs mkdir|write|read|list`, `ls`), and IDT exception
+handlers that print vector, error code and RIP before halting (`panic` triggers
+`#UD`). No user mode, no per-process address spaces, no persistent storage, no SMP —
+see the BLOCKED list in [docs/BOOT.md](docs/BOOT.md). See [docs/BOOT.md](docs/BOOT.md) for the boot sequence and the hardware boundary.
 
 ## Commands
 
@@ -192,7 +194,7 @@ Three things still stop a real kernel from starting today, all recorded in [GAP_
 2. **No inline assembly and no raw syscall instruction.** Kernel entry stubs, page-table setup and interrupt handlers cannot be written in pure Blood today.
 3. **No unsafe/volatile raw memory access, no fixed-address codegen.** The runtime brings an allocator and host I/O; without a freestanding build it cannot sit at an ELF entry point in ring 0.
 
-Phase 2 boots around those limits with a minimal assembly/C boundary (`boot/`) and the Blood kernel in `kernel/`; real interrupt-driven subsystems still wait on Blood gaining freestanding targets and inline assembly.
+Phases 2–3 boot around those limits with a minimal assembly/C boundary (`boot/`) and the Blood kernel in `kernel/`: the boundary holds descriptor tables, exception stubs, the context switch and the runtime shim, while the shell, command dispatch, VFS and thread-table decisions are Blood. User mode, per-process address spaces and persistent storage still wait on Blood gaining freestanding targets and inline assembly.
 
 ## Licence
 

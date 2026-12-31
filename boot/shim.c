@@ -94,6 +94,7 @@ static struct idt_entry idt[256];
 static volatile u64 timer_ticks = 0;
 
 extern void isr_timer(void);
+extern u64 bloodos_exc_table[32];
 
 static void idt_set_gate(u8 vec, void (*handler)(void)) {
     u64 addr = (u64)handler;
@@ -106,14 +107,181 @@ static void idt_set_gate(u8 vec, void (*handler)(void)) {
     idt[vec].zero = 0;
 }
 
+/* --- CPU exception panic + kernel threads (hardware boundary) ------------- */
+
+static void serial_put_hex(u64 v) {
+    static const char hex[] = "0123456789abcdef";
+    serial_putc('0');
+    serial_putc('x');
+    for (int i = 15; i >= 0; i--) serial_putc(hex[(v >> (i * 4)) & 0xF]);
+}
+
+static const char *exc_name(u64 vec) {
+    static const char *const names[32] = {
+        "divide error", "debug", "non-maskable interrupt", "breakpoint",
+        "overflow", "bound range", "invalid opcode", "device not available",
+        "double fault", "coprocessor segment overrun", "invalid tss", "segment not present",
+        "stack-segment fault", "general protection fault", "page fault", "reserved",
+        "x87 fp error", "alignment check", "machine check", "simd fp error",
+        "virtualization", "control protection", "reserved", "reserved",
+        "reserved", "reserved", "reserved", "reserved",
+        "hypervisor injection", "vmm communication", "security", "reserved"
+    };
+    return vec < 32 ? names[vec] : "unknown";
+}
+
+void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip) {
+    u64 cr2 = 0;
+    if (vector == 14) __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+    outb(0x20, 0x20);
+    const char *nl = "\n";
+    bloodos_serial_puts("PANIC: unhandled CPU exception");
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  vector: ");
+    serial_put_hex(vector);
+    bloodos_serial_puts(" (");
+    bloodos_serial_puts(exc_name(vector));
+    bloodos_serial_puts(")");
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  error:  ");
+    serial_put_hex(errcode);
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  rip:    ");
+    serial_put_hex(rip);
+    bloodos_serial_puts(nl);
+    if (vector == 14) {
+        bloodos_serial_puts("  cr2:    ");
+        serial_put_hex(cr2);
+        bloodos_serial_puts(nl);
+    }
+    bloodos_serial_puts("  action: halting machine");
+    bloodos_serial_puts(nl);
+    bloodos_qemu_exit(0x11);
+}
+
+void bloodos_panic_trigger(void) {
+    __asm__ volatile("ud2");
+    for (;;) __asm__ volatile("hlt");
+}
+
+#define THREAD_MAX 6
+#define THREAD_STACK 16384
+#define SCHED_QUANTUM 5
+
+struct thread {
+    u64 rsp;
+    u64 id;
+    volatile u64 ticks;
+    volatile u64 counter;
+    volatile u64 state; /* 0 ready, 1 running, 2 exited */
+    const char *name;
+};
+
+static struct thread threads[THREAD_MAX];
+static u64 nthreads = 0;
+static u64 current_thread = 0;
+static u64 next_thread_id = 1;
+static int sched_enabled = 0;
+static u64 sched_budget = 0;
+static u8 thread_stacks[THREAD_MAX][THREAD_STACK] __attribute__((aligned(16)));
+
+extern void bloodos_context_switch(u64 *save_rsp, u64 new_rsp);
+extern void bloodos_thread_trampoline(void);
+
+void bloodos_thread_entry(u64 idx) {
+    struct thread *t = &threads[idx];
+    for (;;) {
+        t->counter++;
+        __asm__ volatile("pause");
+    }
+}
+
+static void sched_pick(void) {
+    u64 n = nthreads;
+    u64 prev = current_thread;
+    u64 cand = prev;
+    for (u64 step = 1; step <= n; step++) {
+        u64 i = (prev + step) % n;
+        if (threads[i].state != 2) { cand = i; break; }
+    }
+    if (cand == prev) return;
+    if (threads[prev].state == 1) threads[prev].state = 0;
+    threads[cand].state = 1;
+    current_thread = cand;
+    bloodos_context_switch(&threads[prev].rsp, threads[cand].rsp);
+}
+
+static void threads_init(void) {
+    threads[0].id = 1;
+    threads[0].name = "shell";
+    threads[0].state = 1;
+    nthreads = 1;
+    current_thread = 0;
+    next_thread_id = 2;
+    sched_enabled = 1;
+}
+
+u64 bloodos_spawn_worker(void) {
+    __asm__ volatile("cli");
+    if (nthreads >= THREAD_MAX) {
+        __asm__ volatile("sti");
+        return 0;
+    }
+    u64 idx = nthreads++;
+    struct thread *t = &threads[idx];
+    t->id = next_thread_id++;
+    t->ticks = 0;
+    t->counter = 0;
+    t->state = 0;
+    t->name = "worker";
+    u64 *sp = (u64 *)&thread_stacks[idx][THREAD_STACK];
+    *--sp = (u64)bloodos_thread_trampoline;
+    *--sp = 0;         /* rbx */
+    *--sp = 0;         /* rbp */
+    *--sp = idx;       /* r12: thread slot for the trampoline */
+    *--sp = 0;         /* r13 */
+    *--sp = 0;         /* r14 */
+    *--sp = 0;         /* r15 */
+    t->rsp = (u64)sp;
+    __asm__ volatile("sti");
+    return t->id;
+}
+
+u64 bloodos_kill_thread(u64 idx) {
+    __asm__ volatile("cli");
+    if (idx >= nthreads || idx == current_thread || threads[idx].state == 2) {
+        __asm__ volatile("sti");
+        return 0;
+    }
+    threads[idx].state = 2;
+    __asm__ volatile("sti");
+    return 1;
+}
+
+u64 bloodos_thread_count(void) { return nthreads; }
+u64 bloodos_thread_current(void) { return current_thread; }
+u64 bloodos_thread_id(u64 idx) { return idx < nthreads ? threads[idx].id : 0; }
+u64 bloodos_thread_state(u64 idx) { return idx < nthreads ? threads[idx].state : 2; }
+u64 bloodos_thread_ticks(u64 idx) { return idx < nthreads ? threads[idx].ticks : 0; }
+u64 bloodos_thread_counter(u64 idx) { return idx < nthreads ? threads[idx].counter : 0; }
+u64 bloodos_thread_name(u64 idx) { return idx < nthreads ? (u64)threads[idx].name : (u64)"none"; }
+
 void bloodos_timer_isr(void) {
     timer_ticks++;
+    if (current_thread < nthreads) threads[current_thread].ticks++;
     outb(0x20, 0x20); /* PIC EOI */
+    if (!sched_enabled) return;
+    sched_budget++;
+    if (sched_budget >= SCHED_QUANTUM) {
+        sched_budget = 0;
+        sched_pick();
+    }
 }
 
 u64 bloodos_timer_ticks(void) {
     return timer_ticks;
 }
+
 
 static void pic_remap(void) {
     outb(0x20, 0x11);
@@ -145,6 +313,7 @@ static void timer_init(void) {
         idt[i].offset_high = 0;
         idt[i].zero = 0;
     }
+    for (u8 v = 0; v < 32; v++) idt_set_gate(v, (void (*)(void))bloodos_exc_table[v]);
     idt_set_gate(32, isr_timer);
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
@@ -162,6 +331,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     serial_init();
     bloodos_serial_write((const u8 *)"[boot] long mode, serial online\n", 32);
     timer_init();
+    threads_init();
 }
 
 /* --- minimal libc surface for the Blood runtime --------------------------- */
@@ -215,7 +385,7 @@ usize strlen(const char *s) {
 
 /* Bump allocator over a static arena. Kernel memory management policy lives in
  * Blood; this only satisfies the runtime's allocation surface. */
-static u8 kernel_heap[8 * 1024 * 1024];
+static u8 kernel_heap[8 * 1024 * 1024] __attribute__((aligned(4096)));
 static usize kernel_heap_used = 0;
 
 static void *bump_alloc(usize size, usize align) {

@@ -176,7 +176,7 @@ simulations — the tests prove their logic, not a kernel.
 
 ---
 
-## Phase 2 — kernel image layer (in progress, unreleased)
+## Phase 3 — multiprocessing kernel image (in progress, unreleased)
 
 ```
 boot/boot.S  ──►  32-bit multiboot entry
@@ -186,27 +186,35 @@ boot/boot.S  ──►  32-bit multiboot entry
                  64-bit: stack, TLS block (FS base), call boundary init
                     │
                     ▼
-boot/shim.c  ──►  bloodos_boot_init()      [serial init]
-                  bloodos_serial_puts/write/getc, bloodos_qemu_exit
+boot/shim.c  ──►  bloodos_boot_init()   serial, IDT (0-31 + timer 32), PIC, PIT 100 Hz
+                  thread table (slot 0 = shell, 16 KiB stacks), scheduling enabled
+                  exception handlers → panic printer (vector/error/RIP/CR2)
+                  bloodos_timer_isr → round-robin context switch every 5 ticks
+                  bloodos_context_switch + bloodos_thread_trampoline (asm)
                   minimal libc symbols for the Blood runtime
                     │
                     ▼
 kernel/src/kernel.blood  ──►  @export("bloodos_entry")
                                Console.puts("Hello from bloodOS!")
-                               shell loop: read line → dispatch command
-                               help · status · ps · ls · echo · halt
+                               shell loop: read line → tokenize → dispatch
+                               help · status · ticks · ps · spawn · kill · ls
+                               vfs mkdir|write|read|list · echo · panic · halt
+                               in-memory VFS (fixed 8-entry table, no heap)
 ```
 
 | File | Layer | Language | Role |
 |---|---|---|---|
-| `boot/boot.S` | hardware boundary | asm | multiboot header, long-mode trampoline, page tables, GDT, TLS base |
-| `boot/shim.c` | hardware boundary | C | COM1 serial, QEMU exit, minimal libc surface |
+| `boot/boot.S` | hardware boundary | asm | multiboot header, long-mode trampoline, page tables, GDT, TLS base, exception/timer stubs, context switch, thread trampoline |
+| `boot/shim.c` | hardware boundary | C | COM1 serial, QEMU exit, IDT/PIC/PIT, panic printer, thread table, minimal libc surface |
 | `boot/linker.ld` | link layout | ld script | 1 MiB load address and section order |
-| `kernel/src/kernel.blood` | kernel | Blood | entry, shell, static ps/ls models |
+| `kernel/src/kernel.blood` | kernel | Blood | entry, shell, command dispatch, in-memory VFS, ps/spawn/kill/ticks |
 | `tools/build-kernel.sh` | tooling | shell | Blood staticlib + clang/lld link |
 | `tools/build-iso.sh` | tooling | shell | GRUB multiboot ISO |
-| `scripts/run-qemu.sh` | verification | shell | boots QEMU and drives the shell |
+| `scripts/run-qemu.sh` | verification | shell | boots QEMU, drives ticks/spawn/ps/vfs/panic, asserts exit 35 |
 
 The boundary is intentionally small and documented in [BOOT.md](BOOT.md); kernel
-policy and the shell are Blood. See [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the
-remaining missing Blood capabilities (inline asm, interrupts, no-alloc mode, syscall ABI).
+policy and the shell are Blood. Kernel data structures use fixed-size arrays — the
+Blood heap is not usable inside the kernel yet. Honest BLOCKED list: ring-3 user
+mode, per-process address spaces, capability/quota enforcement, exception recovery
+(handlers always panic), persistent storage, SMP. See
+[../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining Blood capability gaps.
