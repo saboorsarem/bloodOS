@@ -56,7 +56,7 @@ set +e
 ) | timeout "$TIMEOUT" "$QEMU" "${BOOT_ARGS[@]}" -m 256M -cpu max -smp 2 \
   -drive file="$(wpath "$IMG")",if=none,id=nvme0,format=raw \
   -device nvme,serial=bloodos,drive=nvme0 \
-  -serial stdio -display none -no-reboot -monitor none \
+  -serial stdio -display none -no-reboot -monitor none -boot order=d \
   -device isa-debug-exit,iobase=0x501,iosize=0x04 > "$LOG" 2>&1
 set -e
 
