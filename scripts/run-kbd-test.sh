@@ -46,6 +46,11 @@ time.sleep(0.5)
 for key in ["h", "e", "l", "p", "ret"]:
     s.sendall(("sendkey " + key + "\n").encode())
     time.sleep(0.25)
+# shifted keys: "echo SHIFT!" exercises the shift map
+time.sleep(0.5)
+for key in ["e", "c", "h", "o", "spc", "shift-s", "shift-h", "shift-i", "shift-f", "shift-t", "shift-1", "ret"]:
+    s.sendall(("sendkey " + key + "\n").encode())
+    time.sleep(0.25)
 time.sleep(1.5)
 s.sendall(b"screendump build/kernel/fb.ppm\n")
 time.sleep(1.0)
@@ -61,6 +66,14 @@ if grep -qF "commands:" "$LOG"; then
 else
   echo "FAIL: shell did not answer keyboard input" >&2
   tail -20 "$LOG" >&2
+  exit 1
+fi
+
+if grep -qF "echo: SHIFT!" "$LOG"; then
+  echo "ok - shift keys produced uppercase and shifted symbols (echo: SHIFT!)"
+else
+  echo "FAIL: shifted PS/2 keys did not reach the shell" >&2
+  grep -a "echo:" "$LOG" >&2 || tail -10 "$LOG" >&2
   exit 1
 fi
 

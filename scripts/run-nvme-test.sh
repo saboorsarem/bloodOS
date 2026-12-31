@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# NVMe smoke test: boot with an emulated NVMe controller whose namespace 1
-# holds the BOFS superblock at LBA 1 and check that the in-kernel driver reads it.
+# NVMe test: boot with an emulated NVMe controller whose namespace 1 is a
+# partitioned BOFS volume (tools/make-bofs-disk.sh), check the controller comes
+# up and that BOFS lists, reads and rewrites a file through the NVMe write path.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,39 +10,66 @@ TARGET="${1:-}"
 if [ -z "$TARGET" ]; then
   if [ -f build/kernel/bloodos.iso ]; then TARGET=build/kernel/bloodos.iso; else TARGET=build/kernel/kernel.elf; fi
 fi
+if [ ! -f "$TARGET" ]; then echo "FAIL: boot image not found: $TARGET" >&2; exit 1; fi
 LOG="build/kernel/qemu-nvme.log"
 IMG="build/kernel/nvme.img"
+MOTD="build/kernel/nvme-motd.txt"
+TIMEOUT="${QEMU_TIMEOUT:-90}"
 QEMU="${QEMU:-qemu-system-x86_64}"
 
 wpath() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }
 
-if [ ! -f "$TARGET" ]; then echo "FAIL: boot image not found: $TARGET" >&2; exit 1; fi
 case "$TARGET" in
-  *.iso) BOOT=(-cdrom "$(wpath "$TARGET")") ;;
-  *)     BOOT=(-kernel "$(wpath "$TARGET")") ;;
+  *.iso) BOOT_ARGS=(-cdrom "$(wpath "$TARGET")") ;;
+  *)     BOOT_ARGS=(-kernel "$(wpath "$TARGET")") ;;
 esac
-mkdir -p "$(dirname "$LOG")"
 
-dd if=/dev/zero of="$IMG" bs=512 count=16 2>/dev/null
-printf 'BOFS\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00' | dd of="$IMG" bs=512 seek=1 conv=notrunc 2>/dev/null
-rm -f "$LOG"
+printf 'nvme volume file' > "$MOTD"
+bash tools/make-bofs-disk.sh "$IMG" build/kernel/kernel.elf "$MOTD" > /dev/null
 
-"$QEMU" "${BOOT[@]}" -m 256M -cpu max -smp 2 -serial "file:$LOG" \
-  -display none -no-reboot -monitor none \
+send() {
+  local text="$1"
+  local i
+  for ((i = 0; i < ${#text}; i++)); do
+    printf '%s' "${text:$i:1}"
+    sleep 0.08
+  done
+  printf '\n'
+  sleep 0.8
+}
+
+set +e
+(
+  sleep 5
+  send 'fs ls'
+  send 'fs read nvme-motd.txt'
+  send 'fs write nvme-motd.txt written over NVMe'
+  send 'fs read nvme-motd.txt'
+  sleep 2
+) | timeout "$TIMEOUT" "$QEMU" "${BOOT_ARGS[@]}" -m 256M -cpu max -smp 2 \
   -drive file="$(wpath "$IMG")",if=none,id=nvme0,format=raw \
   -device nvme,serial=bloodos,drive=nvme0 \
-  -device isa-debug-exit,iobase=0x501,iosize=0x04 &
-QPID=$!
-sleep 4
-kill "$QPID" 2>/dev/null || true
-wait "$QPID" 2>/dev/null || true
+  -serial stdio -display none -no-reboot -monitor none \
+  -device isa-debug-exit,iobase=0x501,iosize=0x04 > "$LOG" 2>&1
+set -e
 
-if grep -qF "[nvme] read lba 1: BOFS ok" "$LOG"; then
-  echo "ok - NVMe controller brought up and LBA 1 read through the NVMe queue pair"
-else
-  echo "FAIL: NVMe read did not happen" >&2
-  grep -a "\[nvme\]" "$LOG" >&2 || true
+need() {
+  if ! grep -aqF -- "$1" "$LOG"; then
+    echo "FAIL: NVMe log missing expected text: $1" >&2
+    grep -a "nvme\]\|fs:" "$LOG" >&2 || true
+    exit 1
+  fi
+}
+
+need "[nvme] controller online"
+need "fs: BOFS volume at LBA 2048, 2 file(s)"
+need "fs: nvme-motd.txt = nvme volume file"
+need "fs: wrote 17 byte(s) to nvme-motd.txt"
+need "fs: nvme-motd.txt = written over NVMe"
+if ! grep -aq "written over NVMe" "$IMG"; then
+  echo "FAIL: the NVMe write did not reach the namespace image" >&2
   exit 1
 fi
+echo "ok - NVMe controller online, BOFS volume read and rewritten through the NVMe write path"

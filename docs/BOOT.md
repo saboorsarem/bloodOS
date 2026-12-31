@@ -247,9 +247,36 @@ namespace whose LBA 1 carries the BOFS superblock, and asserts that line.
 The keyboard driver is plain port I/O: IRQ1 is unmasked by `pic_remap`, a gate
 is installed on vector 0x21, the ISR reads the scancode from port 0x60, decodes
 set 1 into ASCII and pushes it into a 64-byte ring; `bloodos_serial_getc` drains
-that ring before falling back to COM1. `scripts/run-kbd-test.sh` drives it with
-QEMU's monitor `sendkey` (no serial input) and checks that the shell answered,
-then dumps the screen to assert the framebuffer console has ink.
+that ring before falling back to COM1. It handles the shift keys (0x2A/0x36, release
+0xAA/0xB6) with a full shifted symbol map, and the 0xE0 extended prefix (keypad enter,
+keypad slash and asterisk, cursor left as backspace, cursor right as space).
+
+`scripts/run-kbd-test.sh` drives it with QEMU's monitor `sendkey` (no serial input),
+types `help` and `echo SHIFT!` (shifted keys), checks that the shell answered, then
+dumps the screen to assert the framebuffer console has ink.
+
+**USB HID keyboards are BLOCKED for now.** The boundary can scan PCI and map MMIO (the
+NVMe driver does both), so an xHCI driver is reachable, but it needs the command/event
+ring protocol, slot enable and address-device commands, USB descriptor parsing, endpoint
+configuration for interrupt IN and HID report decoding. QEMU can emulate it
+(`-device qemu-xhci -device usb-kbd`), so the next step is a minimal xHCI driver with one
+interrupt-IN endpoint and a test that types through `usb-kbd`.
+
+### Partitioned BOFS volumes and NVMe
+
+`tools/make-bofs-disk.sh` builds a partitioned disk image: LBA 0 is an MBR whose first
+partition is type 0x99 (BOFS) starting at LBA 2048, the BOFS superblock sits at that
+partition's first sector and the kernel image plus any extra files follow. `fs_cmd`
+probes LBA 0 for the MBR signature and mounts the first partition whose sector starts
+with the BOFS magic (falling back to LBA 1 for a raw volume), so `fs ls` reports the
+volume's LBA. `scripts/run-bofs-disk-test.sh` boots such an image and asserts the mount,
+the listing and a read/write round trip.
+
+When an NVMe controller came up, `bloodos_disk_read`/`bloodos_disk_write` route every
+sector through the NVMe IO queue pair (NVM read 0x02 / NVM write 0x01) instead of ATA
+PIO, so the same BOFS commands work on an NVMe namespace.
+`scripts/run-nvme-test.sh` attaches the partitioned image as `-device nvme,drive=nvme0`
+and asserts that `fs write` lands in the namespace image.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `work N`, `disk`, `fs ls|read|mount`, `heap`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,

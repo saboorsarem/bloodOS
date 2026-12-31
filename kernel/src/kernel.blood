@@ -573,17 +573,47 @@ fn bofs_name_eq(buf: [u8; 512], o: u64, arg: Buff) -> bool {
     true
 }
 
+fn bofs_is_magic(sec: [u8; 512]) -> bool {
+    sec[0] == 66 && sec[1] == 79 && sec[2] == 70 && sec[3] == 83
+}
+
+// The BOFS superblock is either at LBA 1 of a raw volume or at the first sector
+// of the first MBR partition that starts with the BOFS magic.
+fn bofs_find_base() -> u64 needs { Console } {
+    let mbr: [u8; 512] = [0; 512]
+    let m = Console.disk_read(0, mbr[0..512])
+    if m >= 512 && mbr[510] == 85 && mbr[511] == 170 {
+        let i: u64 = 0
+        while i < 4 {
+            let o = 446 + i * 16
+            if mbr[o + 4].to_u64() != 0 {
+                let start = bofs_u32(mbr, o + 8)
+                let probe: [u8; 512] = [0; 512]
+                let pm = Console.disk_read(start, probe[0..512])
+                if pm >= 512 && bofs_is_magic(probe) {
+                    return start
+                }
+            }
+            i += 1
+        }
+    }
+    1
+}
+
 fn fs_cmd(line: [u8; 96], len: u64) needs { Console } {
     let sub = token(line, len, 1)
     let sb: [u8; 512] = [0; 512]
-    let n = Console.disk_read(1, sb[0..512])
-    if n < 512 || sb[0] != 66 || sb[1] != 79 || sb[2] != 70 || sb[3] != 83 {
-        out("fs: no BOFS volume at LBA 1 (attach the disk image)\n")
+    let base = bofs_find_base()
+    let n = Console.disk_read(base, sb[0..512])
+    if n < 512 || !bofs_is_magic(sb) {
+        out("fs: no BOFS volume found (attach the disk image)\n")
         return
     }
     let count = sb[4].to_u64()
     if same_token(line, sub, "ls") {
-        out("fs: BOFS read-only volume, ")
+        out("fs: BOFS volume at LBA ")
+        out_u64(base)
+        out(", ")
         out_u64(count)
         out(" file(s)\n")
     }
@@ -637,7 +667,7 @@ fn fs_cmd(line: [u8; 96], len: u64) needs { Console } {
                     sb[o + 21] = ((payload.len >> 8) & 255).to_u8()
                     sb[o + 22] = 0
                     sb[o + 23] = 0
-                    let wr2 = Console.disk_write(1, sb[0..512])
+                    let wr2 = Console.disk_write(base, sb[0..512])
                     if wr2 < 512 {
                         out("fs: superblock update failed\n")
                     } else {

@@ -73,6 +73,12 @@ jobs:
           set -euo pipefail
           bash scripts/run-nvme-test.sh
 
+      - name: Boot in QEMU (partitioned BOFS disk)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-bofs-disk-test.sh
+
       - name: Boot in QEMU (UEFI / OVMF)
         if: always()
         run: |

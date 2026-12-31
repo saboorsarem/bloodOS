@@ -186,8 +186,10 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   file creation, a block allocator and NVMe are still missing.
 - In-kernel heap backed by real page frames (a 512-byte Blood bump arena exists and
   self-tests, but kernel tables still live in fixed pools).
-- Persistent filesystem and block driver (NVMe/ATA); the linear framebuffer console and the
-  PS/2 keyboard driver are now in place (`[fb]` mode line + `scripts/run-kbd-test.sh`).
+- Persistent filesystem and block driver (NVMe/ATA): NVMe read/write and a partitioned BOFS
+  image now work (`tools/make-bofs-disk.sh`, `scripts/run-nvme-test.sh`); the linear framebuffer
+  console and the PS/2 keyboard (with shift and extended keys) are in place. USB HID keyboards
+  remain blocked on an xHCI driver.
 
 **Exit criterion:** a booted kernel whose shell reports real timer ticks and switches
 between two runnable kernel tasks. **Met for kernel threads (preemptive round-robin);

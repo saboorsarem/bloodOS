@@ -288,7 +288,7 @@ need "disk: published as disk0 (24 bytes)"
 need "vfs: disk0 = bloodOS persistent disk0"
 
 # BOFS read-only filesystem: directory table + file read from the ATA disk
-need "fs: BOFS read-only volume, 2 file(s)"
+need "fs: BOFS volume at LBA 1, 2 file(s)"
 need "hello.txt  lba 3  16 bytes"
 need "fs: hello.txt = hello from BOFS!"
 need "fs: mounted hello.txt into the hosted VFS"

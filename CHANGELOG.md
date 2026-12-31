@@ -37,6 +37,26 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **Partitioned BOFS disk tool and MBR-aware mount:** `tools/make-bofs-disk.sh`
+  creates a raw image with an MBR whose first partition (type 0x99, BOFS) starts at
+  LBA 2048 and holds the BOFS superblock plus the kernel image and extra files, then
+  prints the dd / Rufus steps. `fs_cmd` now probes LBA 0 for the MBR signature and
+  mounts the first partition whose sector starts with the BOFS magic, falling back to
+  LBA 1 for raw volumes, and reports the volume's LBA.
+  `scripts/run-bofs-disk-test.sh` boots a partitioned image and asserts mount, listing
+  and a read/write round trip.
+- **NVMe write path:** NVM write (opcode 0x01) next to the read, and
+  `bloodos_disk_read`/`bloodos_disk_write` now route through the NVMe IO queue pair
+  whenever a controller came up, so BOFS read and write work on an NVMe namespace.
+  `scripts/run-nvme-test.sh` attaches a partitioned BOFS image as `-device nvme` and
+  asserts that `fs write` lands in the namespace image.
+- **PS/2 shift and extended keys:** the keyboard ISR tracks left/right shift with a
+  shifted symbol map and decodes the 0xE0 prefix (keypad enter/slash/asterisk, cursor
+  left as backspace, cursor right as space). `scripts/run-kbd-test.sh` types
+  `echo SHIFT!` through QEMU `sendkey` and asserts the answer.
+- **USB HID keyboards documented as BLOCKED** in docs/BOOT.md and GAP_ANALYSIS.md
+  (an xHCI driver is the next step; QEMU can emulate `usb-kbd`).
+
 - **NVMe driver (read path):** `boot/shim.c` gets PCI config-space access
   (`0xCF8/0xCFC`), scans for an NVMe controller, maps BAR0 through the 3–4 GiB
   identity window, brings the controller up with a 64-entry admin queue pair,
