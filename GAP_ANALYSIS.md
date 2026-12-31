@@ -209,3 +209,16 @@ What is still BLOCKED and what Blood would need:
 
 **Next:** a per-CPU run queue fed by a LAPIC timer per AP (the APs currently idle after
 bring-up); dynamic ELF needs a relocator and more than one region.
+
+## Not started — bootloader, drivers, installer (design notes)
+
+| Item | Status | What it needs |
+|---|---|---|
+| UEFI / Limine bootloader | Blocked — only the GRUB multiboot (BIOS) path exists | a PE32+ EFI application or Limine `limine-bios.sys` + `limine-uefi-cd.bin` bundled by `grub-mkrescue`; the kernel is a multiboot ELF and boots as-is under GRUB EFI, but no UEFI image is built or tested yet |
+| Persistent storage / NVMe | Blocked — everything lives in RAM | a polled NVMe (or ATA PIO) driver in the C boundary plus a Blood filesystem layer; the shim has no MMIO/PCI access today |
+| PS/2 or USB keyboard, framebuffer | Blocked — output is COM1 serial only | port-I/O keyboard (i8042) and a linear framebuffer from the bootloader tag; neither is mapped yet |
+| Network / advanced graphics | Blocked — out of scope for 0.1.0 | NIC driver + stack; the kernel has no interrupt-driven driver model |
+| Installer / USB image | Blocked — a GRUB multiboot ISO is built by `tools/build-iso.sh`, no disk installer | a partition image writer and a UEFI payload; writing to a real disk needs the storage driver above |
+
+Kernel-fault recovery stays blocked as before: kernel-mode faults panic and halt; only
+user faults and COW resolution resume.
