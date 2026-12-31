@@ -214,11 +214,11 @@ balancing and migration across CPUs.
 
 | Item | Status | What it needs |
 |---|---|---|
-| UEFI / Limine bootloader | Blocked — only the GRUB multiboot (BIOS) path exists | a PE32+ EFI application or Limine `limine-bios.sys` + `limine-uefi-cd.bin` bundled by `grub-mkrescue`; the kernel is a multiboot ELF and boots as-is under GRUB EFI, but no UEFI image is built or tested yet |
-| Persistent storage / NVMe | Blocked — everything lives in RAM | a polled NVMe (or ATA PIO) driver in the C boundary plus a Blood filesystem layer; the shim has no MMIO/PCI access today |
-| PS/2 or USB keyboard, framebuffer | Blocked — output is COM1 serial only | port-I/O keyboard (i8042) and a linear framebuffer from the bootloader tag; neither is mapped yet |
+| UEFI bootloader | Working — `tools/build-iso.sh` builds a hybrid GRUB ISO (BIOS multiboot + El Torito EFI image when `grub-efi-amd64-bin` is installed), `scripts/boot-uefi-qemu.sh` boots it under OVMF in QEMU and CI asserts the kernel banner under UEFI. `scripts/make-disk.sh` turns the ISO into a raw disk/USB image (dd / Rufus). No native PE32+ EFI application or Limine integration | a dedicated EFI stub |
+| Persistent storage / NVMe | Polled ATA PIO + BOFS on the primary IDE channel works (read, in-place write); NVMe remains blocked (no PCI/MMIO access in the boundary) | NVMe driver, file creation |
+| PS/2 or USB keyboard, framebuffer | Blocked — input is COM1 serial and output is COM1 serial only | port-I/O keyboard (i8042, IRQ1) and a linear framebuffer from the multiboot/UEFI graphics info; neither is implemented yet |
 | Network / advanced graphics | Blocked — out of scope for 0.1.0 | NIC driver + stack; the kernel has no interrupt-driven driver model |
-| Installer / USB image | Blocked — a GRUB multiboot ISO is built by `tools/build-iso.sh`, no disk installer | a partition image writer and a UEFI payload; writing to a real disk needs the storage driver above |
+| Installer / USB image | Working — `scripts/make-disk.sh` copies the hybrid ISO to a raw disk image and prints dd/Rufus instructions; there is no partitioning installer or filesystem creation | a real partitioning installer |
 
 Kernel-fault recovery stays blocked as before: kernel-mode faults panic and halt; only
 user faults and COW resolution resume.

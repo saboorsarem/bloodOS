@@ -214,6 +214,15 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,
   12 loader/ELF, 13 cow), `churn N`, `echo`, `panic`, `halt`.
 
+## Booting on real hardware (UEFI / USB)
+
+`tools/build-iso.sh` produces a hybrid GRUB ISO: the legacy BIOS path uses GRUB's
+multiboot loader, and when `grub-efi-amd64-bin` is installed `grub-mkrescue` also adds
+an El Torito EFI boot image, so the same ISO boots on UEFI x86-64 firmware.
+`scripts/boot-uefi-qemu.sh` boots it under OVMF in QEMU (CI runs it and checks the
+kernel banner); `scripts/make-disk.sh` copies the ISO into a raw image for
+`dd if=build/kernel/bloodos-disk.img of=/dev/sdX bs=4M conv=fsync` or Rufus (DD mode).
+
 ## Why there is assembly and C at all
 
 Blood 0.0.28 compiles for host targets (Linux, macOS, Windows, wasm32) and has no

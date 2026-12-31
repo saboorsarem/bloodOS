@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld qemu-system-x86 grub-pc-bin grub-common xorriso mtools curl ca-certificates
+          sudo apt-get install -y --no-install-recommends clang lld qemu-system-x86 grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools ovmf curl ca-certificates
 
       - name: Install Blood ${{ env.BLOOD_VERSION }}
         run: |
@@ -56,7 +56,12 @@ jobs:
           set -euo pipefail
           bash tools/build-iso.sh
 
-      - name: Boot in QEMU
+      - name: Boot in QEMU (BIOS)
         run: |
           set -euo pipefail
           bash scripts/run-qemu.sh build/kernel/bloodos.iso
+
+      - name: Boot in QEMU (UEFI / OVMF)
+        run: |
+          set -euo pipefail
+          bash scripts/boot-uefi-qemu.sh build/kernel/bloodos.iso
