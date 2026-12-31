@@ -126,7 +126,7 @@ static u32 pci_read32(u8 bus, u8 dev, u8 fn, u8 off) {
  * when the loader did not set one up (QEMU -kernel boots) we ask the Bochs VBE
  * interface of the standard VGA adapter for a 32-bpp linear mode. */
 
-extern u64 fb_pd_table[512];
+extern u64 fb_pd_table[1024];
 
 static u64 fb_base = 0;
 static u32 fb_pitch = 0, fb_w = 0, fb_h = 0;
@@ -275,16 +275,22 @@ static void fb_putc(char ch) {
     }
 }
 
-/* Map the 2 MiB pages covering the framebuffer into the kernel identity map. */
-static void fb_map(u64 base, u64 size) {
+/* Map 2 MiB pages of a device MMIO range into the identity map. The kernel and
+ * every user address space carry pdpt[2] and pdpt[3] pointing at fb_pd_table,
+ * so anything in the 2-4 GiB window (framebuffer, NVMe BAR0) stays reachable. */
+static int mmio_map(u64 base, u64 size) {
+    u64 idx = base >> 30;
+    if (idx < 2 || idx > 3) return 0;
+    u64 *pd = fb_pd_table + (idx - 2) * 512;
     for (u64 a = base & ~0x1FFFFFULL; a < base + size; a += 0x200000) {
-        fb_pd_table[(a >> 21) & 511] = a | 0x83; /* present | writable | huge */
+        pd[(a >> 21) & 511] = a | 0x83; /* present | writable | huge */
     }
+    return 1;
 }
 
 static int fb_init(u64 base, u32 pitch, u32 w, u32 h, u32 bpp) {
     if (base == 0 || w == 0 || h == 0 || bpp != 32) return 0;
-    fb_map(base, (u64)pitch * h);
+    if (!mmio_map(base, (u64)pitch * h)) return 0;
     fb_base = base;
     fb_pitch = pitch;
     fb_w = w;
@@ -307,7 +313,12 @@ static int fb_vbe_setup(void) {
     outw(0x1CE, 0x06); outw(0x1CF, 1024);      /* virtual width */
     outw(0x1CE, 0x07); outw(0x1CF, 768);       /* virtual height */
     outw(0x1CE, 0x04); outw(0x1CF, 0x41);      /* enabled | linear framebuffer */
-    u64 addr = (u64)(pci_read32(0, 2, 0, 0x10) & ~0xFu);
+    u32 vga = 0xFFFFFFFFu;
+    for (u32 d = 0; d < 32; d++) {
+        if (pci_read32(0, (u8)d, 0, 0) == 0xFFFFFFFFu) continue;
+        if ((pci_read32(0, (u8)d, 0, 8) >> 8) == 0x030000u) { vga = d; break; }
+    }
+    u64 addr = (vga == 0xFFFFFFFFu) ? 0 : (u64)(pci_read32(0, (u8)vga, 0, 0x10) & ~0xFu);
     if (addr == 0) return 0;
     return fb_init(addr, 1024 * 4, 1024, 768, 32);
 }
@@ -422,7 +433,7 @@ static void nvme_boot(void) {
     }
     pci_write32(0, (u8)dev, 0, 4, pci_read32(0, (u8)dev, 0, 4) | 0x6u);
     u64 bar = (u64)(pci_read32(0, (u8)dev, 0, 0x10) & ~0xFu) | ((u64)pci_read32(0, (u8)dev, 0, 0x14) << 32);
-    fb_map(bar, 1u << 21);
+    mmio_map(bar, 1u << 21);
     nvme_regs = (volatile u32 *)bar;
     u32 cap_hi = nvme_regs[1];
     nvme_stride = 4u << (cap_hi & 0xFu);
@@ -2021,7 +2032,8 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         }
         pml4[0] = (u64)pdpt | 0x7;
         pdpt[0] = (u64)pd_table | 0x3;
-        pdpt[3] = (u64)fb_pd_table | 0x3;  /* framebuffer window stays mapped */
+        pdpt[2] = (u64)fb_pd_table | 0x3;        /* MMIO windows stay mapped */
+        pdpt[3] = (u64)(fb_pd_table + 512) | 0x3;
         pdpt[1] = (u64)pd | 0x7;
         pd[0] = (u64)pt | 0x7;
         /* copy-on-write: share every page, write-protect it in both processes */
@@ -2195,7 +2207,8 @@ u64 bloodos_spawn_user(u64 prog) {
     }
     pml4[0] = (u64)pdpt | 0x7;      /* user bit so the user region below is reachable */
     pdpt[0] = (u64)pd_table | 0x3;  /* kernel identity map: supervisor only */
-    pdpt[3] = (u64)fb_pd_table | 0x3;  /* framebuffer window stays mapped */
+    pdpt[2] = (u64)fb_pd_table | 0x3;        /* MMIO windows stay mapped */
+    pdpt[3] = (u64)(fb_pd_table + 512) | 0x3;
     pdpt[1] = (u64)pd | 0x7;        /* user region at 1 GiB */
     pd[0] = (u64)pt | 0x7;          /* 512 x 4 KiB pages => 2 MiB */
     for (u64 i = 0; i < REGION_PAGES; i++) {

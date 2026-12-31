@@ -31,7 +31,7 @@ pd_table:
     .skip 4096
 .global fb_pd_table
 fb_pd_table:
-    .skip 4096   /* 2 MiB pages for the framebuffer window (pdpt[3]) */
+    .skip 8192   /* 2 MiB MMIO page directories for the 2-4 GiB window (pdpt[2], pdpt[3]) */
 
 .align 16
 tls_block:
@@ -100,7 +100,10 @@ _start:
     mov %eax, pdpt_table
     mov $fb_pd_table, %eax
     or $0x3, %eax
-    mov %eax, pdpt_table + 24      /* pdpt[3]: 3-4 GiB, MMIO framebuffer */
+    mov %eax, pdpt_table + 16      /* pdpt[2]: 2-3 GiB, MMIO window */
+    mov $fb_pd_table + 4096, %eax
+    or $0x3, %eax
+    mov %eax, pdpt_table + 24      /* pdpt[3]: 3-4 GiB, MMIO window */
 
     mov $pml4_table, %eax
     mov %eax, %cr3
