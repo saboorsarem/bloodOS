@@ -552,6 +552,94 @@ fn disk_command(line: [u8; 96], len: u64) needs { Console } {
     out(" bytes)\n")
 }
 
+fn bofs_u32(buf: [u8; 512], o: u64) -> u64 {
+    buf[o].to_u64() + (buf[o + 1].to_u64() * 256) + (buf[o + 2].to_u64() * 65536) + (buf[o + 3].to_u64() * 16777216)
+}
+
+fn bofs_name_eq(buf: [u8; 512], o: u64, arg: Buff) -> bool {
+    if arg.len > 16 { return false }
+    let i: u64 = 0
+    while i < 16 {
+        let want: u8 = 0
+        if i < arg.len { want = arg.data[i] }
+        if buf[o + i] != want { return false }
+        i += 1
+    }
+    true
+}
+
+fn fs_cmd(line: [u8; 96], len: u64) needs { Console } {
+    let sub = token(line, len, 1)
+    let sb: [u8; 512] = [0; 512]
+    let n = Console.disk_read(1, sb[0..512])
+    if n < 512 || sb[0] != 66 || sb[1] != 79 || sb[2] != 70 || sb[3] != 83 {
+        out("fs: no BOFS volume at LBA 1 (attach the disk image)\n")
+        return
+    }
+    let count = sb[4].to_u64()
+    if same_token(line, sub, "ls") {
+        out("fs: BOFS read-only volume, ")
+        out_u64(count)
+        out(" file(s)\n")
+    }
+    let arg = token_buff(line, len, 2)
+    let found = false
+    let i: u64 = 0
+    while i < count && i < 8 {
+        let o = 16 + i * 24
+        let lba = bofs_u32(sb, o + 16)
+        let size = bofs_u32(sb, o + 20)
+        let nl: u64 = 0
+        while nl < 16 && sb[o + nl] != 0 { nl += 1 }
+        if same_token(line, sub, "ls") {
+            out("  file  ")
+            let _ = Console.write(sb[o..o + nl])
+            out("  lba ")
+            out_u64(lba)
+            out("  ")
+            out_u64(size)
+            out(" bytes\n")
+        } else if same_token(line, sub, "read") && bofs_name_eq(sb, o, arg) {
+            found = true
+            let cb: [u8; 512] = [0; 512]
+            let rn = Console.disk_read(lba, cb[0..512])
+            if rn < 512 {
+                out("fs: sector read failed\n")
+            } else {
+                out("fs: ")
+                let _ = Console.write(sb[o..o + nl])
+                out(" = ")
+                let _ = Console.write(cb[0..size])
+                out("\n")
+            }
+        } else if same_token(line, sub, "mount") {
+            let cb2: [u8; 512] = [0; 512]
+            let rn2 = Console.disk_read(lba, cb2[0..512])
+            if rn2 >= 512 {
+                let nm: [u8; 16] = [0; 16]
+                let k: u64 = 0
+                while k < nl {
+                    nm[k] = sb[o + k]
+                    k += 1
+                }
+                let _ = Console.publish(nm[0..nl], cb2[0..size])
+                out("fs: mounted ")
+                let _ = Console.write(nm[0..nl])
+                out(" into the hosted VFS\n")
+            }
+        }
+        i += 1
+    }
+    if same_token(line, sub, "read") && !found {
+        out("fs: no such file: ")
+        write_buff(arg)
+        out("\n")
+    }
+    if !same_token(line, sub, "ls") && !same_token(line, sub, "read") && !same_token(line, sub, "mount") {
+        out("usage: fs ls|read <name>|mount\n")
+    }
+}
+
 // --- shell ----------------------------------------------------------------
 
 fn print_help() needs { Console } {
@@ -761,6 +849,8 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
         }
     } else if same_token(line, t0, "disk") {
         disk_command(line, len)
+    } else if same_token(line, t0, "fs") {
+        fs_cmd(line, len)
     } else if same_token(line, t0, "panic") {
         out("triggering invalid opcode (#UD) -> exception handler\n")
         Console.panic()

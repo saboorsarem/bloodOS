@@ -93,6 +93,10 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **In-kernel Blood heap:** a bump allocator over a 512-byte static arena
     (`heap` shell command) with alloc/store/load self-test and an oversized-request
     rejection; kernel tables still use fixed pools.
+  - **BOFS read-only filesystem on ATA PIO:** `fs ls|read <name>|mount` parses a
+    superblock + directory table from LBA 1, reads files from their sectors and mounts
+    them into the hosted VFS; the QEMU disk image carries two files and the test asserts
+    the listing, the read and the mounted copy.
   - **Per-CPU run queue:** each CPU has its own run queue/current slot; `work N`
     enqueues jobs on the APs, which execute them in `ap_main` and count them in
     `cpus` (`work N`).

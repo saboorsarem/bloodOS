@@ -45,6 +45,17 @@ rm -f "$LOG"
 DISK="$ROOT/build/kernel/disk.img"
 dd if=/dev/zero of="$DISK" bs=512 count=8 2>/dev/null
 printf 'bloodOS persistent disk0' | dd of="$DISK" conv=notrunc 2>/dev/null
+# BOFS read-only volume at LBA 1: superblock + two files at LBA 2 and 3
+{
+  printf 'BOFS\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+  printf 'readme.txt\x00\x00\x00\x00\x00\x00'
+  printf '\x02\x00\x00\x00\x14\x00\x00\x00'
+  printf 'hello.txt\x00\x00\x00\x00\x00\x00\x00'
+  printf '\x03\x00\x00\x00\x10\x00\x00\x00'
+  dd if=/dev/zero bs=1 count=448 2>/dev/null
+} | dd of="$DISK" bs=512 seek=1 conv=notrunc 2>/dev/null
+printf 'readme: bloodOS BOFS' | dd of="$DISK" bs=512 seek=2 conv=notrunc 2>/dev/null
+printf 'hello from BOFS!' | dd of="$DISK" bs=512 seek=3 conv=notrunc 2>/dev/null
 
 set +e
 send() {
@@ -79,6 +90,10 @@ send() {
   send 'run 12'
   send 'run 13'
   send 'disk'
+  send 'fs ls'
+  send 'fs read hello.txt'
+  send 'fs mount'
+  send 'vfs read readme.txt'
   send 'vfs read disk0'
   sleep 1
   send 'vfs read fromuser'
@@ -261,6 +276,13 @@ fi
 need "disk: lba 0 = bloodOS persistent disk0"
 need "disk: published as disk0 (24 bytes)"
 need "vfs: disk0 = bloodOS persistent disk0"
+
+# BOFS read-only filesystem: directory table + file read from the ATA disk
+need "fs: BOFS read-only volume, 2 file(s)"
+need "hello.txt  lba 3  16 bytes"
+need "fs: hello.txt = hello from BOFS!"
+need "fs: mounted hello.txt into the hosted VFS"
+need "vfs: readme.txt = readme: bloodOS BOFS"
 
 # per-CPU run queues: jobs queued on the AP are executed and counted there
 need "work: queued 8 job(s) on APs"
