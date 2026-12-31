@@ -179,6 +179,16 @@ Delivered this pass (inside the documented boundary):
   leaves `fromuser`; the shell prints `vfs: fromuser = written by user`).
 - **Locking for the SMP shape.** `spin_lock_irqsave`/`spin_unlock_irqrestore` guard
   the page pool, page-table pool and hosted VFS table.
+- **SMP bring-up.** `acpi_collect_cpus` walks RSDP -> XSDT/RSDT -> MADT (LAPIC and
+  x2APIC entries) to count the CPUs; the BSP enables x2APIC (`IA32_APIC_BASE` bit 10,
+  SVR 0x1FF) and starts each AP with INIT-SIPI-SIPI. `boot/ap_trampoline.S` is copied to
+  physical 0x8000: the AP walks 16 -> 32 -> 64-bit through a temporary GDT (0x08 code32,
+  0x10 data, 0x18 code64), then loads the kernel GDT copy, its stack, IDT, CR3 and
+  `cpu_local` (via `IA32_GS_BASE`) and enters `ap_main`. Online APs idle with
+  interrupts enabled and answer TLB shootdown IPIs (vector 0x81: reload CR3, x2APIC EOI,
+  bump `cpu_ipis`). `smp_tlb_shootdown()` fires on every COW resolution and process
+  teardown. `cpus` prints per-CPU online state, BSP timer ticks, AP idle loops and IPI
+  counts; verified in QEMU with `-smp 2` and `-smp 4`.
 
 What is still BLOCKED and what Blood would need:
 
@@ -187,7 +197,7 @@ What is still BLOCKED and what Blood would need:
 | Freestanding target (no libc, no runtime) | Missing — boundary shim | every kernel without the shim |
 | Inline assembly / privileged intrinsics | Missing — traps, GDT/TSS, CR3, MSRs, swapgs, page tables in the boundary | kernel/scheduler code written wholly in Blood |
 | No-allocation runtime mode | Missing — fixed pools | kernel objects must come from static pools |
-| SMP / AP bring-up | Blocked — per-CPU GS state and spinlocks exist, but no ACPI/MADT parse, no INIT-SIPI-SIPI AP trampoline, no AP scheduler instance or TLB shootdown | multicore |
+| SMP | Partial — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs and TLB shootdown work; the scheduler still runs one run queue on the BSP and APs idle | running user work on every core |
 | Dynamic ELF (`PT_INTERP`, relocations, ASLR) | Blocked — static ET_EXEC only, loaded at its linked `0x40000000` | libc-linked/distro binaries |
 | Kernel-fault recovery | Blocked — kernel-mode faults still panic and halt; only user faults and COW resolution resume | recovering from kernel faults |
 | Quotas / accounting | Basic — capability masks + fixed slot/region/FD pools; no byte accounting | resource limits per process |
@@ -195,5 +205,5 @@ What is still BLOCKED and what Blood would need:
 | Persistent storage | Missing — all in memory / compiled in | NVMe/ATA drivers |
 | In-kernel Blood heap | Missing — the runtime allocator path is unusable in-kernel | dynamic kernel allocations |
 
-**Next:** AP bring-up needs an ACPI MADT parser, an AP real-mode trampoline and a
-per-CPU scheduler instance; dynamic ELF needs a relocator and more than one region.
+**Next:** a per-CPU run queue fed by a LAPIC timer per AP (the APs currently idle after
+bring-up); dynamic ELF needs a relocator and more than one region.

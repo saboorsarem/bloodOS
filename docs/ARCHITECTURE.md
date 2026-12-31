@@ -246,8 +246,15 @@ resolves COW (the exception stub can now resume via `iretq`). The hosted VFS tab
 two-way: the Blood shell publishes into it and reads/lists it back. Spinlocks guard the
 page pool, page-table pool and hosted table.
 
-Honest BLOCKED list: SMP/AP bring-up (per-CPU GS state and spinlocks exist, but no
-ACPI/MADT parse, AP trampoline, AP scheduler instance or TLB shootdown), dynamic ELF
+SMP is live through the same boundary: `smp_init()` parses ACPI (RSDP -> XSDT/RSDT ->
+MADT), enables x2APIC and sends INIT-SIPI-SIPI; `boot/ap_trampoline.S` (copied to
+0x8000) walks an AP 16 -> 32 -> 64-bit and drops it into `ap_main`, which enables
+x2APIC, marks the CPU online and idles. TLB shootdowns travel as fixed IPIs on vector
+0x81 (`bloodos_ipi_isr` reloads CR3 and writes the x2APIC EOI); `cpus` reports online
+state, BSP timer ticks, AP idle iterations and IPI counts. The run queue is still one
+instance on the BSP.
+
+Honest BLOCKED list: per-CPU scheduler instances (APs idle after bring-up), dynamic ELF
 (PT_INTERP/relocations/ASLR), directories/persistent storage, byte-level quotas,
 kernel-fault recovery, in-kernel Blood heap. See
 [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining Blood capability gaps.

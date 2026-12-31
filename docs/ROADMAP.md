@@ -167,8 +167,8 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 - Copy-on-write `fork` over 4 KiB page tables with a refcounted page pool and a
   resumable `#PF` handler (`run 13`), plus bidirectional VFS/FD sync (hosted table
   read/dir bridge to the Blood shell) and spinlocks guarding the shared allocators.
-- Shell commands: `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
-  `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
+- Shell commands: `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`, `cpus`,
+  `ls`, `vfs mkdir|write|read|list`, `run N`, `churn N`, `echo`, `panic`, `halt`.
 - Kernel-resident process table (6 thread slots) and an in-memory VFS (8 entries,
   16-byte paths, 24-byte data), both fixed-size arrays with no heap allocation.
 - CI job `Kernel x86-64 (check, lint, build, QEMU boot)` builds, lints, builds the
@@ -179,9 +179,9 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 **Not yet delivered (still BLOCKED / static):**
 - Dynamic ELF (PT_INTERP, relocations, ASLR); directory/persistent filesystem model.
 - Per-process address spaces, capability/quota enforcement.
-- SMP/AP bring-up (per-CPU GS state and spinlocks exist, but there is no MADT parse, AP trampoline, AP scheduler or TLB shootdown), byte-level quotas, kernel-fault recovery.
+- Per-CPU scheduler instances (APs boot, idle and service TLB shootdown IPIs; the run
+  queue is still BSP-only), byte-level quotas, kernel-fault recovery.
 - Persistent filesystem and block driver (NVMe/ATA).
-- SMP bring-up.
 
 **Exit criterion:** a booted kernel whose shell reports real timer ticks and switches
 between two runnable kernel tasks. **Met for kernel threads (preemptive round-robin);

@@ -79,6 +79,13 @@ Phase 0; nothing here is released or tagged until approved.
   - **Bidirectional VFS/FD sync:** `bloodos_vfs_host_read`/`bloodos_vfs_host_dir`
     let the Blood shell's `vfs read`/`vfs list` see files user programs create and
     write (`vfs read fromuser`).
+  - **SMP:** ACPI MADT parse (RSDP -> XSDT/RSDT -> LAPIC/x2APIC entries), x2APIC
+    enable plus INIT-SIPI-SIPI AP start via `boot/ap_trampoline.S` (real -> 32-bit ->
+    64-bit, temporary and kernel GDT hand-off), per-CPU `cpu_local`/`cpu_online`/
+    `cpu_ticks`/`cpu_idle`/`cpu_ipis` state, and TLB shootdown IPIs (vector 0x81,
+    CR3 reload, x2APIC EOI) on COW resolution and process teardown. The shell gained
+    `cpus`; the QEMU test boots with `-smp 2` and asserts both CPUs online and AP IPI
+    delivery. The run queue is still BSP-only; APs idle.
   - **Locking:** `spin_lock_irqsave` guards the page pool, page-table pool and hosted
     VFS table (SMP shape only; AP bring-up remains blocked).
   - `docs/BOOT.md` documents the boot path, the boundary and the blocked list.

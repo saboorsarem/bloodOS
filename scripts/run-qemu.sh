@@ -80,6 +80,7 @@ send() {
   send 'run 3'
   sleep 1
   send 'churn 30'
+  send 'cpus'
   send 'run 2'
   send 'run 2'
   sleep 1
@@ -104,6 +105,7 @@ send() {
   "${BOOT_ARGS[@]}" \
   -m 256M \
   -cpu max \
+  -smp 2 \
   -serial stdio \
   -display none \
   -no-reboot \
@@ -221,6 +223,16 @@ need "vfs: wrote 9 byte(s) to etc/motd"
 need "vfs: etc/motd = hello vfs"
 need "dir   etc  0 bytes"
 need "file  etc/motd  9 bytes"
+
+# SMP: the BSP parses the ACPI MADT and starts the AP through the SIPI trampoline;
+# both CPUs report online, the AP idles and answers TLB shootdown IPIs
+need "CPUs online: 0x0000000000000002"
+need "cpu 0 online 1"
+need "cpu 1 online 1"
+if ! grep -Eq '^cpu 1 online 1 ticks 0 idle [1-9][0-9]* ipis [1-9][0-9]*' "$LOG"; then
+  echo "FAIL: AP did not run or did not receive TLB shootdown IPIs" >&2
+  exit 1
+fi
 
 # exception handler panic
 need "triggering invalid opcode (#UD) -> exception handler"

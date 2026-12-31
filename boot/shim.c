@@ -15,6 +15,7 @@ typedef unsigned long usize;
 
 static void mem_zero(void *p, usize n);
 static void mem_copy(void *dst, const void *src, usize n);
+static void serial_put_hex(u64 v);
 
 /* minimal spinlock for data shared with a future second CPU (single CPU today) */
 typedef struct { volatile u64 locked; } spinlock_t;
@@ -75,8 +76,10 @@ struct elf64_phdr {
 struct cpu_local {
     u64 kstack_top;
     u64 user_rsp;
+    u64 index;
 };
-static struct cpu_local cpu0;
+#define MAX_CPUS 8
+static struct cpu_local cpus[MAX_CPUS];
 
 static inline void outb(u16 port, u8 value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
@@ -157,8 +160,11 @@ struct idt_ptr {
 
 static struct idt_entry idt[256];
 static volatile u64 timer_ticks = 0;
+static struct idt_ptr idt_global;
 
 extern void isr_timer(void);
+extern void isr_ipi(void);
+extern u8 ap_trampoline[], ap_trampoline_end[];
 extern void isr_syscall(void);
 extern u64 bloodos_exc_table[32];
 
@@ -280,9 +286,9 @@ static void syscall_msr_init(void) {
     /* SFMASK: clear IF and DF on entry */
     wrmsr(0xC0000084, 0x600);
     /* per-CPU GS: kernel mode sees cpu0 through GS, swapgs in user mode restores it */
-    cpu0.kstack_top = 0;
-    cpu0.user_rsp = 0;
-    wrmsr(0xC0000101, (u64)&cpu0);  /* IA32_GS_BASE */
+    cpus[0].kstack_top = 0;
+    cpus[0].user_rsp = 0;
+    wrmsr(0xC0000101, (u64)&cpus[0]);  /* IA32_GS_BASE */
     wrmsr(0xC0000102, 0);           /* IA32_KERNEL_GS_BASE */
 }
 
@@ -526,6 +532,212 @@ u64 bloodos_vfs_host_dir(u64 index, u8 *out, u64 cap) {
     return n;
 }
 
+/* --- SMP: ACPI MADT parse, x2APIC INIT-SIPI-SIPI, per-CPU state ----------- */
+
+static u64 smp_cpu_count = 1;
+static volatile u64 cpu_online[MAX_CPUS];
+static volatile u64 cpu_ticks[MAX_CPUS];
+static volatile u64 cpu_ipis[MAX_CPUS];
+static volatile u64 cpu_idle[MAX_CPUS];
+static u32 cpu_apic_ids[MAX_CPUS];
+static u8 ap_stacks[MAX_CPUS][8192] __attribute__((aligned(16)));
+
+static void smp_tlb_shootdown(void);
+
+static int bytes_eq(const void *a, const char *b, u64 n) {
+    const u8 *x = (const u8 *)a;
+    for (u64 i = 0; i < n; i++) if (x[i] != (u8)b[i]) return 0;
+    return 1;
+}
+
+struct rsdp {
+    char sig[8];
+    u8 checksum;
+    char oem[6];
+    u8 rev;
+    u32 rsdt;
+    u32 length;
+    u64 xsdt;
+    u8 ext;
+    u8 res[3];
+} __attribute__((packed));
+
+static u64 acpi_collect_cpus(void) {
+    u64 rsdp_addr = 0;
+    for (u64 p = 0xE0000; p < 0x100000; p += 16) {
+        if (bytes_eq((const void *)p, "RSD PTR ", 8)) { rsdp_addr = p; break; }
+    }
+    if (rsdp_addr == 0) return 0;
+    const struct rsdp *r = (const struct rsdp *)rsdp_addr;
+    u64 madt = 0;
+    if (r->rev >= 2 && r->xsdt != 0) {
+        const u8 *xsdt = (const u8 *)r->xsdt;
+        u64 len = *(const u64 *)(xsdt + 4);
+        for (u64 off = 36; off + 8 <= len && off < 4096; off += 8) {
+            u64 t = *(const u64 *)(xsdt + off);
+            if (bytes_eq((const void *)t, "APIC", 4)) { madt = t; break; }
+        }
+    } else if (r->rsdt != 0) {
+        const u8 *rsdt = (const u8 *)(usize)r->rsdt;
+        u32 len = *(const u32 *)(rsdt + 4);
+        for (u64 off = 36; off + 4 <= len && off < 4096; off += 4) {
+            u64 t = *(const u32 *)(rsdt + off);
+            if (bytes_eq((const void *)(usize)t, "APIC", 4)) { madt = t; break; }
+        }
+    }
+    if (madt == 0) return 0;
+    const u8 *m = (const u8 *)madt;
+    u32 mlen = *(const u32 *)(m + 4);
+    u64 n = 0;
+    u64 off = 44;
+    while (off + 2 <= mlen && n < MAX_CPUS) {
+        u8 type = m[off];
+        u8 elen = m[off + 1];
+        if (elen < 2) break;
+        if (type == 0 && elen >= 8) {
+            u32 flags = *(const u32 *)(m + off + 4);
+            if (flags & 1) cpu_apic_ids[n++] = m[off + 3];
+        } else if (type == 9 && elen >= 12) {
+            u32 xid = *(const u32 *)(m + off + 4);
+            u32 flags = *(const u32 *)(m + off + 8);
+            if (flags & 1) cpu_apic_ids[n++] = xid;
+        }
+        off += elen;
+    }
+    return n;
+}
+
+static int x2apic_available(void) {
+    u32 a, b, cc, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(cc), "=d"(d) : "a"(1));
+    return (cc >> 21) & 1;
+}
+
+static void x2apic_init_local(void) {
+    u64 base = rdmsr(0x1B);
+    base |= (1ULL << 10) | (1ULL << 11);
+    wrmsr(0x1B, base);
+    wrmsr(0x80F, 0x1FF); /* SVR: software enable + spurious vector 0xFF */
+}
+
+static void x2apic_send_ipi(u32 dest, u32 low) {
+    wrmsr(0x830, ((u64)dest << 32) | (u64)low);
+    for (u64 i = 0; i < 1000000; i++) {
+        if ((rdmsr(0x830) & (1ULL << 12)) == 0) break;
+    }
+}
+
+static void ticks_delay(u64 n) {
+    u64 s = timer_ticks;
+    while (timer_ticks - s < n) __asm__ volatile("pause");
+}
+
+void ap_main(u64 idx) {
+    x2apic_init_local(); /* the AP's LAPIC is in xAPIC mode after INIT */
+    if (idx < MAX_CPUS) cpu_online[idx] = 1;
+    __asm__ volatile("sti");
+    for (;;) {
+        if (idx < MAX_CPUS) cpu_idle[idx]++;
+        __asm__ volatile("pause");
+    }
+}
+
+void bloodos_ipi_isr(void) {
+    u64 cr3;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile("mov %0, %%cr3" : : "r"(cr3) : "memory");
+    wrmsr(0x80B, 0); /* x2APIC EOI */
+    u64 idx = 0;
+    __asm__ volatile("mov %%gs:16, %0" : "=r"(idx));
+    if (idx < MAX_CPUS) cpu_ipis[idx]++;
+}
+
+static void smp_tlb_shootdown(void) {
+    for (u64 i = 1; i < smp_cpu_count; i++) {
+        if (cpu_online[i]) x2apic_send_ipi(cpu_apic_ids[i], 0x81);
+    }
+}
+
+static void smp_init(void) {
+    if (!x2apic_available()) {
+        bloodos_serial_puts("[smp] x2APIC not available: single CPU only\n");
+        return;
+    }
+    bloodos_serial_puts("[smp] x2apic supported, enabling\n");
+    x2apic_init_local();
+    bloodos_serial_puts("[smp] scanning ACPI\n");
+    u64 n = acpi_collect_cpus();
+    bloodos_serial_puts("[smp] madt cpu entries: ");
+    serial_put_hex(n);
+    bloodos_serial_puts("\n");
+    if (n == 0) {
+        bloodos_serial_puts("[smp] no MADT: single CPU only\n");
+        return;
+    }
+    u32 bsp_apic = (u32)rdmsr(0x802);
+    u64 bsp_at = (u64)-1;
+    for (u64 i = 0; i < n; i++) if (cpu_apic_ids[i] == bsp_apic) { bsp_at = i; break; }
+    if (bsp_at == (u64)-1) {
+        bloodos_serial_puts("[smp] BSP APIC id not in MADT\n");
+        return;
+    }
+    u32 tmp = cpu_apic_ids[0];
+    cpu_apic_ids[0] = cpu_apic_ids[bsp_at];
+    cpu_apic_ids[bsp_at] = tmp;
+    smp_cpu_count = n;
+    cpu_online[0] = 1;
+    if (n == 1) {
+        bloodos_serial_puts("[smp] 1 CPU online (BSP)\n");
+        return;
+    }
+    u64 tramp_len = (u64)(ap_trampoline_end - ap_trampoline);
+    mem_copy((void *)0x8000, ap_trampoline, tramp_len);
+    /* kernel GDT copy + 10-byte lgdt pointer used once long mode is on */
+    mem_copy((void *)0x8B00, (const void *)&gdt[0], 56);
+    *(volatile u16 *)0x8B40 = 55;
+    *(volatile u64 *)0x8B42 = 0x8B00;
+    /* temporary 32-bit GDT: 0x08 code32, 0x10 data, 0x18 code64 */
+    *(volatile u64 *)0x8C00 = 0;
+    *(volatile u64 *)0x8C08 = 0x00CF9A000000FFFFULL;
+    *(volatile u64 *)0x8C10 = 0x00CF92000000FFFFULL;
+    *(volatile u64 *)0x8C18 = 0x00AF9A000000FFFFULL;
+    *(volatile u16 *)0x8E00 = 0x1F;
+    *(volatile u32 *)0x8E02 = 0x8C00;
+    for (u64 i = 1; i < n; i++) {
+        *(volatile u64 *)0x8F00 = i;
+        *(volatile u64 *)0x8F18 = idt_global.base;
+        *(volatile u64 *)0x8F20 = idt_global.limit;
+        *(volatile u64 *)0x8F28 = (u64)&pml4_table[0];
+        *(volatile u64 *)0x8F30 = (u64)&ap_stacks[i][8192];
+        *(volatile u64 *)0x8F38 = (u64)&cpus[i];
+        *(volatile u64 *)0x8F40 = (u64)&ap_main;
+        cpus[i].index = i;
+        u32 apic = cpu_apic_ids[i];
+        bloodos_serial_puts("[smp] starting AP apic ");
+        serial_put_hex(apic);
+        bloodos_serial_puts("\n");
+        x2apic_send_ipi(apic, 0x00004500); /* INIT assert */
+        bloodos_serial_puts("[smp] init sent\n");
+        ticks_delay(2);
+        x2apic_send_ipi(apic, 0x00000608); /* SIPI vector 0x08 -> 0x8000 */
+        bloodos_serial_puts("[smp] sipi sent\n");
+        ticks_delay(1);
+        x2apic_send_ipi(apic, 0x00000608);
+        for (u64 spin = 0; spin < 50 && !cpu_online[i]; spin++) ticks_delay(1);
+    }
+    u64 online = 1;
+    for (u64 i = 1; i < n; i++) if (cpu_online[i]) online++;
+    bloodos_serial_puts("[smp] CPUs online: ");
+    serial_put_hex(online);
+    bloodos_serial_puts("\n");
+}
+
+u64 bloodos_cpu_count(void) { return smp_cpu_count; }
+u64 bloodos_cpu_online(u64 i) { return i < MAX_CPUS ? cpu_online[i] : 0; }
+u64 bloodos_cpu_ticks(u64 i) { return i < MAX_CPUS ? cpu_ticks[i] : 0; }
+u64 bloodos_cpu_ipis(u64 i) { return i < MAX_CPUS ? cpu_ipis[i] : 0; }
+u64 bloodos_cpu_idle(u64 i) { return i < MAX_CPUS ? cpu_idle[i] : 0; }
+
 static void initrd_publish(void) {
     hfile_count = 0;
     for (u64 i = 0; i < HFILE_MAX; i++) hfiles[i].used = 0;
@@ -566,6 +778,7 @@ static int cow_fault(u64 slot, u64 va) {
         t->upt[idx] = old_pa | 0x7;
     }
     if (slot == current_thread) __asm__ volatile("invlpg (%0)" : : "r"(va) : "memory");
+    smp_tlb_shootdown();
     return 1;
 }
 
@@ -628,6 +841,7 @@ static void free_user_mem(u64 slot) {
         t->upt = 0;
     }
     pt_free_slot((int)slot);
+    smp_tlb_shootdown();
 }
 
 static void user_init(void) {
@@ -779,7 +993,7 @@ static void sched_pick(void) {
     if (threads[prev].state == 1) threads[prev].state = 0;
     threads[cand].state = 1;
     current_thread = cand;
-    cpu0.kstack_top = threads[cand].kstack_top;
+    cpus[0].kstack_top = threads[cand].kstack_top;
     if (threads[cand].kind == 1) {
         tss.rsp0 = threads[cand].kstack_top;
         load_cr3(threads[cand].cr3);
@@ -1380,6 +1594,7 @@ u64 bloodos_thread_exit_code(u64 idx) { return idx < nthreads ? threads[idx].exi
 
 void bloodos_timer_isr(void) {
     timer_ticks++;
+    cpu_ticks[0]++; /* the PIT only delivers timer IRQs to the BSP */
     if (current_thread < nthreads) threads[current_thread].ticks++;
     outb(0x20, 0x20); /* PIC EOI */
     if (!sched_enabled) return;
@@ -1428,9 +1643,11 @@ static void timer_init(void) {
     for (u8 v = 0; v < 32; v++) idt_set_gate(v, (void (*)(void))bloodos_exc_table[v]);
     idt_set_gate(32, isr_timer);
     idt_set_gate_attr(0x80, isr_syscall, 0xEE); /* DPL3 interrupt gate: int 0x80 */
+    idt_set_gate(0x81, isr_ipi);               /* SMP TLB-shootdown IPI */
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
     idtr.base = (u64)&idt[0];
+    idt_global = idtr;
     __asm__ volatile("lidt %0" : : "m"(idtr));
     pic_remap();
     pit_init();
@@ -1448,6 +1665,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     user_init();
     syscall_msr_init();
     initrd_publish();
+    smp_init();
 }
 
 /* --- minimal libc surface for the Blood runtime --------------------------- */

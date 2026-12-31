@@ -13,6 +13,7 @@ SECTIONS
     .text : ALIGN(4096)
     {
         *(.text*)
+        *(.aptramp*)
     }
 
     .rodata : ALIGN(4096)

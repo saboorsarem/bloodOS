@@ -22,13 +22,13 @@ kernel        none: Phase 1 runs as a normal process on the host OS
 |---|---|
 | Stage | **Phase 1 on `main` (unreleased, in progress)** — userspace core + prototype layer; **v0.1.0 is the Phase 0 release** (held for the public flip) |
 | Runs as | a normal process on Linux (or any host Blood targets) |
-| Kernel | **bootable x86-64 image** (`build/kernel/kernel.elf`, GRUB ISO): Blood entry + serial shell + PIT timer interrupt; no scheduler/process isolation yet |
+| Kernel | **bootable x86-64 image** (`build/kernel/kernel.elf`, GRUB ISO): Blood entry + serial shell + PIT timer interrupt, ring-3 processes, COW fork, ELF loader, SMP bring-up (APs online + TLB shootdown IPIs); run queue is BSP-only |
 | Language | Blood 0.0.28 only — 100 % of `src/` is `.blood` |
 | Dependencies | none (`blood pkg lock` → `verified dependencies: 0`) |
 | Tests | 48 VM tests + a shell integration suite |
 | Licence | MIT (original bloodOS code only — see [Licence](#licence)) |
 
-A bootable x86-64 kernel image exists and is verified in CI with QEMU ([docs/BOOT.md](docs/BOOT.md)). It is not yet a usable OS: there is no interrupt controller, timer, scheduler, protected process model or filesystem driver in the kernel. The [roadmap](docs/ROADMAP.md) shows the path and the [gap analysis](GAP_ANALYSIS.md) explains which Blood features are still missing.
+A bootable x86-64 kernel image exists and is verified in CI with QEMU ([docs/BOOT.md](docs/BOOT.md)). It is not yet a usable OS: the scheduler has one run queue on the BSP, the VFS is a fixed in-memory table, and there is no block driver or persistent filesystem. The [roadmap](docs/ROADMAP.md) shows the path and the [gap analysis](GAP_ANALYSIS.md) explains which Blood features are still missing.
 
 ## What is real today
 
@@ -47,7 +47,7 @@ A bootable x86-64 kernel image exists and is verified in CI with QEMU ([docs/BOO
 ## What it is not
 
 - The userspace CLI (`bloodos`) is not a kernel and prints `kernel        none`; the kernel image is a separate artifact built from `kernel/`.
-- The kernel is not a Linux distribution and not a usable OS yet: no interrupts, timer, scheduler, process isolation or filesystem drivers.
+- The kernel is not a Linux distribution and not a usable OS yet: one BSP run queue, an in-memory fixed-size VFS, no block driver or persistent filesystem.
 - The userspace "scheduler", "allocator", "ring buffer" and "syscall table" modules are **simulations** that validate data structures and interfaces; the kernel shell's `ps`/`ls` output is a static in-kernel model, not a scheduler or VFS.
 - It contains no code from the Linux kernel, no GPL-derived source, and no code from other projects.
 
@@ -109,7 +109,8 @@ create, page tables and pages are reclaimed on exit (`churn 30`), and both
 `int 0x80` and `syscall`/`sysret` (`run 9`) work. `exec` loads a real static ELF64 (`user/init.S` → `init.elf`) with argv/env, `wait`
 reaps children, and `open`/`read`/`write`/`readdir`/`unlink` work on the hosted VFS
 table; `swapgs` per-CPU GS state backs the `syscall`/`sysret` path. Dynamic ELF,
-copy-on-write fork, SMP and persistent storage are still not there — see the BLOCKED
+copy-on-write fork, SMP bring-up (ACPI MADT parse, INIT-SIPI-SIPI trampoline, x2APIC
+TLB shootdown IPIs, `cpus` shell command) and persistent storage is still not there — see the BLOCKED
 list in [docs/BOOT.md](docs/BOOT.md). See [docs/BOOT.md](docs/BOOT.md) for the boot sequence and the hardware boundary.
 
 ## Commands
@@ -192,7 +193,7 @@ CHANGELOG.md          release history
 |---|---|---|
 | 0 | Userspace utilities and the library layer | **the v0.1.0 release** — 13 VM tests; tag on the Phase 0 commit `aa91d75` |
 | 1 | Userspace core, VFS/process/model layer and kernel-adjacent prototypes | **in progress (unreleased)** — prototypes are userspace simulations; real kernel boot still blocked |
-| 2 | Kernel image (boot, shell) → then drivers/subsystems | **bootable kernel image + serial shell shipped on `main` (unreleased)**; interrupts/timer/scheduler/FS still blocked or static |
+| 2 | Kernel image (boot, shell) → then drivers/subsystems | **bootable kernel image + serial shell shipped on `main` (unreleased)**; ring-3, COW fork, ELF loader and SMP bring-up done; persistent FS, per-CPU run queues and quotas still blocked |
 | 3 | Linux ABI compatibility | not started |
 
 Details, exit criteria and the blockers for each phase are in [docs/ROADMAP.md](docs/ROADMAP.md).

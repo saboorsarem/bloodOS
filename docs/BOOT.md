@@ -170,15 +170,26 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   same frame the `int 0x80` stub builds, calls the dispatcher and returns with
   `sysretq`. This is the shape SMP needs (one `cpu_local` per core); the build is
   still single CPU. `int 0x80` remains available; the `sysq` demo uses `syscall`.
-- **Locking for SMP shape.** Simple spinlocks with `irq_save`/`irq_restore`
+- **SMP bring-up.** Simple spinlocks with `irq_save`/`irq_restore`
   (`spin_lock_irqsave`) guard the physical page pool, the page-table pool and the
-  hosted VFS table. AP bring-up itself is not implemented: there is no ACPI/MADT
-  parse, no INIT-SIPI-SIPI trampoline, and no per-CPU scheduler instances — the kernel
-  boots and runs on the BSP only.
-- **Shell commands:** `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
+  hosted VFS table. `smp_init()` finds the RSDP in the F-segment, walks the XSDT/RSDT
+  to the MADT and collects the LAPIC/x2APIC entries, enables x2APIC on the BSP
+  (`IA32_APIC_BASE` bits 10-11, SVR 0x1FF) and sends INIT-SIPI-SIPI to every AP with
+  APIC id != the BSP's. `boot/ap_trampoline.S` is copied to physical 0x8000: the AP
+  starts in real mode, installs a temporary GDT (0x08 32-bit code, 0x10 data, 0x18
+  64-bit code) from 0x8C00, enters protected mode, loads the BSP's CR3, sets PAE/SSE,
+  EFER.LME and CR0.PG, switches to the 64-bit selector 0x18, then lgdt's the kernel GDT
+  copy at 0x8B00 and far-returns to the kernel selector 0x08. It then takes its stack
+  (0x1240060 + i*8 KiB), its `cpu_local` through `IA32_GS_BASE`, the BSP's IDT and
+  calls `ap_main(i)`. APs enable x2APIC, mark themselves online, `sti` and idle. A TLB
+  shootdown is a fixed IPI on vector 0x81: `bloodos_ipi_isr` reloads CR3, writes the
+  x2APIC EOI and bumps `cpu_ipis`. The scheduler is still one run queue on the BSP —
+  per-CPU run queues and LAPIC timers are the next SMP step — and `cpus` shows the
+  per-CPU online state, BSP timer ticks, AP idle loops and IPIs.
+- **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,
-  12 loader/ELF), `churn N`, `echo`, `panic`, `halt`.
+  12 loader/ELF, 13 cow), `churn N`, `echo`, `panic`, `halt`.
 
 ## Why there is assembly and C at all
 

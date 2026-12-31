@@ -43,10 +43,11 @@ echo "[3/4] compiling boot stub and freestanding shim"
 CFLAGS=(--target=x86_64-unknown-none-elf -ffreestanding -fno-pic -fno-pie
         -fno-stack-protector -mno-red-zone -mgeneral-regs-only -O2 -Wall -Wextra)
 "$CC" "${CFLAGS[@]}" -c "$(wpath "$ROOT/boot/boot.S")" -o "$(wpath "$BUILD/boot.o")"
+"$CC" "${CFLAGS[@]}" -c "$(wpath "$ROOT/boot/ap_trampoline.S")" -o "$(wpath "$BUILD/ap_trampoline.o")"
 "$CC" "${CFLAGS[@]}" -I "$(wpath "$BUILD")" -c "$(wpath "$ROOT/boot/shim.c")" -o "$(wpath "$BUILD/shim.o")"
 
 echo "[4/4] linking kernel.elf"
 "$LD" -T "$(wpath "$ROOT/boot/linker.ld")" -nostdlib -static \
-  -o "$(wpath "$BUILD/kernel.elf")" "$(wpath "$BUILD/boot.o")" "$(wpath "$BUILD/shim.o")" "$(wpath "$BUILD/kernel.a")"
+  -o "$(wpath "$BUILD/kernel.elf")" "$(wpath "$BUILD/boot.o")" "$(wpath "$BUILD/ap_trampoline.o")" "$(wpath "$BUILD/shim.o")" "$(wpath "$BUILD/kernel.a")"
 
 ls -lh "$BUILD/kernel.elf"
