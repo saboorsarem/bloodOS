@@ -32,6 +32,8 @@ extern service Console {
     fn smp_work(n: u64) -> u64 = "bloodos_smp_work"
     fn smp_spawn(prog: u64) -> u64 = "bloodos_smp_spawn"
     fn cpu_user(i: u64) -> u64 = "bloodos_cpu_user"
+    fn cpu_ready(i: u64) -> u64 = "bloodos_cpu_ready"
+    fn smp_balance() -> u64 = "bloodos_smp_balance"
     fn disk_read(lba: u64, out: [u8]) -> u64 = "bloodos_disk_read"
     fn disk_write(lba: u64, data: [u8]) -> u64 = "bloodos_disk_write"
     fn wait_pid(pid: u64) -> u64 = "bloodos_wait_pid"
@@ -884,6 +886,21 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
             out_u64(q)
             out(" job(s) on APs\n")
         }
+    } else if same_token(line, t0, "balance") {
+        let n = Console.cpu_count()
+        let i: u64 = 0
+        while i < n {
+            out("cpu ")
+            out_u64(i)
+            out(" ready ")
+            out_u64(Console.cpu_ready(i))
+            out("\n")
+            i += 1
+        }
+        let m = Console.smp_balance()
+        out("balance: moved ")
+        out_u64(m)
+        out(" slot(s)\n")
     } else if same_token(line, t0, "runap") {
         let prog = parse_u64(token_buff(line, len, 1))
         if prog == 999999 || prog > 13 {

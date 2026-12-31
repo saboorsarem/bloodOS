@@ -106,6 +106,7 @@ send() {
   send 'churn 30'
   send 'work 8'
   send 'runap 0'
+  send 'balance'
   send 'cpus'
   send 'run 2'
   send 'run 2'
@@ -302,6 +303,7 @@ need "work: queued 8 job(s) on APs"
 # with its own TSS rsp0 and the process CR3, the program runs and exits there
 need "runap: spawned user pid"
 need "runap: pid done"
+need "balance: moved 0 slot(s)"
 
 # in-kernel Blood heap: bump allocator over a fixed arena, self-tested
 need "heap: bump arena 512 bytes, 3 allocations, 48 bytes in use; offsets 0 16 40"

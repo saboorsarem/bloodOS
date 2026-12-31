@@ -565,6 +565,7 @@ static volatile u64 cpu_current[MAX_CPUS]; /* 0 idle slot, 1 worker job running 
 static volatile u64 cpu_user[MAX_CPUS];   /* user slots entered on this CPU */
 static u64 ap_ctx_rsp[MAX_CPUS];          /* saved AP idle context while a user slot runs */
 static volatile u64 ap_rr = 0;
+static volatile u64 spawn_owner = 0; /* owner assigned to the next spawned slot */
 #define NO_SLOT 0xFFFF
 struct ap_job {
     void (*fn)(u64);
@@ -608,6 +609,7 @@ u64 bloodos_spawn_user(u64 prog);
 void bloodos_context_switch(u64 *save_rsp, u64 new_rsp);
 static u64 ap_next_slot(u64 cpu);
 static void ap_run_slot(u64 cpu, u64 slot);
+static u64 ap_ready_load(u64 cpu);
 
 static int bytes_eq(const void *a, const char *b, u64 n) {
     const u8 *x = (const u8 *)a;
@@ -728,20 +730,62 @@ static void ap_run_slot(u64 cpu, u64 slot) {
 
 u64 bloodos_smp_spawn(u64 prog) {
     if (smp_cpu_count < 2) return 0;
-    u64 cpu = 1 + (ap_rr++ % (smp_cpu_count - 1));
-    if (cpu >= MAX_CPUS || !cpu_online[cpu]) return 0;
-    __asm__ volatile("cli");
-    u64 id = bloodos_spawn_user(prog);
-    if (id == 0) { __asm__ volatile("sti"); return 0; }
-    __asm__ volatile("cli");
-    for (u64 i = 1; i < nthreads; i++) {
-        if (threads[i].id == id) { threads[i].owner = cpu; break; }
+    /* least-loaded online AP, round robin on ties */
+    u64 cpu = 0;
+    u64 best = ~0ULL;
+    for (u64 step = 0; step < smp_cpu_count - 1; step++) {
+        u64 k = 1 + ((ap_rr + step) % (smp_cpu_count - 1));
+        if (!cpu_online[k]) continue;
+        u64 load = ap_ready_load(k);
+        if (load < best) { best = load; cpu = k; }
     }
-    __asm__ volatile("sti");
+    ap_rr++;
+    if (cpu == 0 || cpu >= MAX_CPUS) return 0;
+    spawn_owner = cpu;
+    u64 id = bloodos_spawn_user(prog);
+    spawn_owner = 0;
+    if (id == 0) return 0;
     return id;
 }
 
 u64 bloodos_cpu_user(u64 i) { return i < MAX_CPUS ? cpu_user[i] : 0; }
+
+static u64 ap_ready_load(u64 cpu) {
+    u64 n = 0;
+    for (u64 i = 1; i < nthreads; i++) {
+        if (threads[i].owner == cpu && threads[i].state == 0) n++;
+    }
+    return n;
+}
+
+u64 bloodos_cpu_ready(u64 cpu) {
+    if (cpu >= MAX_CPUS) return 0;
+    for (u64 i = 1; i < nthreads; i++) {
+        if (threads[i].owner == cpu && threads[i].state == 0) return ap_ready_load(cpu);
+    }
+    return 0;
+}
+
+/* move ready user slots from an overloaded AP to an idle one */
+u64 bloodos_smp_balance(void) {
+    u64 moved = 0;
+    if (smp_cpu_count < 2) return 0;
+    for (u64 from = 1; from < smp_cpu_count; from++) {
+        for (u64 to = 1; to < smp_cpu_count; to++) {
+            if (from == to || !cpu_online[from] || !cpu_online[to]) continue;
+            if (ap_ready_load(from) >= 2 && ap_ready_load(to) == 0) {
+                for (u64 i = 1; i < nthreads; i++) {
+                    if (threads[i].owner == from && threads[i].state == 0) {
+                        threads[i].owner = to;
+                        moved++;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return moved;
+}
 u64 bloodos_thread_cpu(u64 i) { return i < nthreads ? threads[i].cpu : 0; }
 
 void bloodos_apitimer_isr(void) {
@@ -1803,6 +1847,7 @@ u64 bloodos_spawn_user(u64 prog) {
     *--sp = 0; /* r14 */
     *--sp = 0; /* r15 */
     t->rsp = (u64)sp;
+    t->owner = spawn_owner; /* AP hand-off, set before interrupts come back on */
     __asm__ volatile("sti");
     return t->id;
 }

@@ -93,6 +93,10 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **In-kernel Blood heap:** a bump allocator over a 512-byte static arena
     (`heap` shell command) with alloc/store/load self-test and an oversized-request
     rejection; kernel tables still use fixed pools.
+  - **SMP load balancing:** `bloodos_smp_spawn` picks the least-loaded online AP
+    (round robin on ties) and the new `balance` shell command moves ready user slots
+    from an AP with two or more queued slots to an idle AP, reporting per-CPU ready
+    counts.
   - **AP user scheduling:** `runap N` hands a user process slot to an AP: the BSP
     claims the slot (`thread.owner`), the AP's loop switches into it with the AP's own
     TSS `rsp0` and the process CR3, the program runs in ring 3 and syscalls/exit on that
