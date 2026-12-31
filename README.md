@@ -102,10 +102,11 @@ error code and RIP before halting (`panic` triggers `#UD`), and isolated user
 processes: per-process page tables keep kernel memory supervisor-only (`run 5`
 faults on it), syscalls go through `int 0x80` (`write`, `exit`, `ticks`,
 `read`, `open`, `close`) under a per-process capability mask, and a faulting
-user process is killed (`USERFAULT`) without bringing the kernel down. `fork` clones the process address space, `exec` replaces the image with a built-in
-program blob (`run 7`/`run 8`), user `open()` reads VFS files published by the
-shell, page-table pages are reclaimed on exit (`churn 30`), and both `int 0x80`
-and `syscall`/`sysret` (`run 9`) work. `exec` loads a real static ELF64 (`user/init.S` → `init.elf`) with argv/env, `wait`
+user process is killed (`USERFAULT`) without bringing the kernel down. `fork` is copy-on-write over 4 KiB page tables (`run 13`), `exec` loads a static
+ELF64 from the hosted VFS with argv/env (`run 12`), user `open()` reads/writes files
+the shell published and the shell's `vfs read`/`vfs list` see files user programs
+create, page tables and pages are reclaimed on exit (`churn 30`), and both
+`int 0x80` and `syscall`/`sysret` (`run 9`) work. `exec` loads a real static ELF64 (`user/init.S` → `init.elf`) with argv/env, `wait`
 reaps children, and `open`/`read`/`write`/`readdir`/`unlink` work on the hosted VFS
 table; `swapgs` per-CPU GS state backs the `syscall`/`sysret` path. Dynamic ELF,
 copy-on-write fork, SMP and persistent storage are still not there — see the BLOCKED

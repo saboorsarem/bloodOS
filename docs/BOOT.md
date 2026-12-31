@@ -1,8 +1,9 @@
 # BOOT — how the bloodOS kernel boots
 
 This is the Phase 3 multiprocessing kernel image with isolated, preemptible ring-3
-processes, an ELF64 program loader for `exec` (with argv/env), `fork` + `wait`,
-VFS-backed user file descriptors (`open`/`read`/`write`/`readdir`/`unlink`),
+processes, copy-on-write `fork` over 4 KiB page tables, an ELF64 program loader for
+`exec` (with argv/env), `wait`, bidirectional VFS-backed user file descriptors
+(`open`/`read`/`write`/`readdir`/`unlink`),
 and both `int 0x80` and `syscall`/`sysret` syscall entries with per-CPU GS state.
 It is real: the kernel builds from Blood 0.0.28 sources
 plus a minimal assembly/C hardware boundary, boots under QEMU x86-64, prints
@@ -115,11 +116,16 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   prints `USERFAULT: ring-3 process killed` with vector/name, error code, RIP (and
   CR2 for #PF), marks the slot exited with status 139 and schedules another thread;
   the shell keeps running. Kernel faults still panic and halt.
-- **fork / wait / exec / ELF loader.** `fork()` (syscall 7) clones the caller's 2 MiB
-  user region into a fresh slot with its own page tables and kernel stack, copies the
-  FDs and cap mask, records the parent pid, and synthesises a child context that
-  resumes with `rax=0` (the parent gets the child's pid); a `bloodos_user_start_fork`
-  trampoline zeroes `rax` before `iretq`. `wait(pid, status_ptr)` (syscall 10)
+- **fork (copy-on-write) / wait / exec / ELF loader.** `fork()` (syscall 7) shares the
+  caller's user pages with a fresh slot: it allocates the child's page tables, copies
+  each PTE, clears writable and sets the software `PTE_COW` (bit 0x200) in both
+  processes, bumps the page refcounts, reloads the parent CR3 and synthesises a child
+  context that resumes with `rax=0` (the parent gets the child's pid) through a
+  `bloodos_user_start_fork` trampoline. A write to a shared page raises `#PF`; the
+  exception handler now has a resume path (the stub returns through `iretq` when the C
+  handler returns 1) and `cow_fault` gives the faulting process a private copy when the
+  refcount is > 1 (or just re-enables write). `run 13` forks a child that writes `C`
+  to a shared variable while the parent still sees `A`. `wait(pid, status_ptr)` (syscall 10)
   yields the parent until a child slot exits, stores the child's exit code in
   `*status_ptr` and marks it reaped. `exec(name, len, argv, envp)` (syscall 8)
   resolves `name` against the hosted VFS first (an ELF64 image is parsed: ET_EXEC,
@@ -134,10 +140,15 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   `initrd.h`, then published as the hosted VFS file `init.elf` at boot. `run 12`
   execs it with argv `[init.elf, from-exec]` and envp `[BLOODOS=1]`; it prints both
   and exits 42.
-- **VFS-backed user FDs and FD surface.** When the Blood shell writes a VFS file it
-  publishes the name and data into the boundary's hosted-file table
+- **Bidirectional VFS-backed user FDs and FD surface.** When the Blood shell writes a
+  VFS file it publishes the name and data into the boundary's hosted-file table
   (`bloodos_vfs_publish`, 12 files × 8 KiB); user `open()` searches hosted files
-  first, then the built-in `motd`/`info` table. The FD surface is `open` (with
+  first, then the built-in `motd`/`info` table. The direction back is
+  `bloodos_vfs_host_read` / `bloodos_vfs_host_dir`: the Blood shell's `vfs read` and
+  `vfs list` consult the hosted table first, so files created/written/unlinked by user
+  programs show up in the shell (`run 11` leaves `fromuser` and the shell's
+  `vfs read fromuser` prints `written by user`). Hosted-table access is guarded by a
+  spinlock. The FD surface is `open` (with
   `flags & 1` = O_CREAT), `read`, `write` (overwrites the hosted file content),
   `close`, `readdir(index, buf, cap)` (next hosted name) and `unlink`. The QEMU
   test writes `motd` from the shell and reads it from user mode, then creates
@@ -159,6 +170,11 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   same frame the `int 0x80` stub builds, calls the dispatcher and returns with
   `sysretq`. This is the shape SMP needs (one `cpu_local` per core); the build is
   still single CPU. `int 0x80` remains available; the `sysq` demo uses `syscall`.
+- **Locking for SMP shape.** Simple spinlocks with `irq_save`/`irq_restore`
+  (`spin_lock_irqsave`) guard the physical page pool, the page-table pool and the
+  hosted VFS table. AP bring-up itself is not implemented: there is no ACPI/MADT
+  parse, no INIT-SIPI-SIPI trampoline, and no per-CPU scheduler instances — the kernel
+  boots and runs on the BSP only.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,
@@ -235,7 +251,9 @@ workers, `kill`, the VFS round-trip, and the `#UD` panic; it requires QEMU exit 
 - **`syscall` surface gaps**: no `wait`, no pipes, no file writes, no `stat`.
 - **Persistent storage**: the VFS is volatile memory; no NVMe/ATA driver, no
   filesystem on disk.
-- **SMP**: single CPU only; no AP bring-up, no locking beyond interrupt masking.
+- **SMP / AP bring-up**: single CPU only. The per-CPU GS state and spinlocks are in
+  place, but there is no MADT/IPI/AP trampoline work, no AP scheduling and no TLB
+  shootdowns.
 - **Preemption fidelity**: all kernel threads share one TLS block and one address
   space; `kill` marks a thread exited but does not reclaim its stack or run cleanup.
 - **Runtime allocator**: the Blood heap does not work inside the kernel; all kernel

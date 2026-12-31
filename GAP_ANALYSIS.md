@@ -153,53 +153,47 @@ gap stays documented here until a Blood release adds the capability.
 
 ---
 
-## Phase 2 — ELF loader, wait, full FD surface and per-CPU GS state through a boundary
+## Phase 2 — COW fork, bidirectional VFS, locking and the SMP shape through a boundary
 
 A real x86-64 kernel boots in QEMU, runs a Blood serial shell, schedules kernel threads
-and isolated ring-3 processes preemptively, serves an in-memory VFS, loads a real ELF64
-user program with argv/env, supports `fork` + `wait`, and exposes a user FD surface
-(open/create/read/write/close/readdir/unlink) over a hosted VFS table. `int 0x80` and
-`syscall`/`sysret` both work with `swapgs` per-CPU GS state. Faulting user processes
-are killed and their slots recycled.
+and isolated ring-3 processes preemptively, serves a bidirectional in-memory VFS,
+loads a static ELF64 user program with argv/env, forks with copy-on-write pages, waits
+on children, and exposes a user FD surface (open/create/read/write/close/readdir/
+unlink). Both `int 0x80` and `syscall`/`sysret` work with `swapgs` per-CPU GS state,
+and spinlocks guard shared allocators.
 
 Delivered this pass (inside the documented boundary):
 
-- **ELF64 loader.** `user/init.S` is assembled and linked at `0x40000000` by
-  `tools/build-kernel.sh` (clang/lld, `user/user.ld`) and embedded as `initrd.h`,
-  then published as the hosted VFS file `init.elf`. `exec` parses ELF64 headers
-  (ET_EXEC, x86-64, PT_LOAD range checks), maps segments into the process's 2 MiB
-  user region, honours `e_entry`, copies up to 4 argv + 4 envp strings to the top of
-  the region and enters with `rdi=argc, rsi=argv, rdx=envp`. Verified by `run 12`.
-- **wait + fork semantics.** Syscall 10 `wait(pid, &status)` yields until a child slot
-  exits, writes the child's exit code and marks it reaped; `fork` records `parent`
-  and resumes the child with `rax=0`. Verified by `run 10` (`wait: reaped child exit
-  status 3`). `fork` is full-copy (no COW).
-- **FD surface.** `open` with `O_CREAT`, `write` to file FDs, `readdir`, `unlink`
-  over the boundary's hosted-file table (now 12 files × 8 KiB), plus `read`/`close`.
-  Verified by `run 11`.
-- **Per-CPU GS state.** A `cpu_local` struct (kernel stack top, user-RSP scratch) is
-  installed via `IA32_GS_BASE`; every user↔kernel transition (`syscall`, `int 0x80`,
-  timer, exceptions, `iretq` trampolines) runs `swapgs`. Single CPU today; the shape
-  is what SMP needs.
-- **Bug fixed:** the `sysretq` return path no longer bumps the restored user RSP by 8
-  (found by the ELF program's `ret`); `need` in the QEMU test now uses fixed-string
-  `grep -F`.
+- **COW fork.** The user region is now 512 × 4 KiB PTEs over a refcounted 16 MiB page
+  pool (was one 2 MiB huge page per slot). `fork` copies PTEs, clears writable and
+  sets a software `PTE_COW` bit in both processes, and bumps page refcounts. A write
+  to a shared page raises `#PF`; the exception stub now supports resuming (`iretq`
+  when the C handler returns 1) and `cow_fault` gives the writer a private copy (or
+  re-enables write when it is the sole owner). `run 13` proves the isolation: the
+  child writes `C`, the parent still sees `A`. Process exit/fault/kill drop every
+  page reference and reclaim the page-table pages.
+- **Bidirectional VFS/FD sync.** The Blood shell publishes `vfs write` files into the
+  boundary's hosted table (user `open` sees them); `bloodos_vfs_host_read` and
+  `bloodos_vfs_host_dir` expose the hosted table back to the shell, so `vfs read`
+  and `vfs list` show files user programs created, wrote or unlinked (`run 11`
+  leaves `fromuser`; the shell prints `vfs: fromuser = written by user`).
+- **Locking for the SMP shape.** `spin_lock_irqsave`/`spin_unlock_irqrestore` guard
+  the page pool, page-table pool and hosted VFS table.
 
 What is still BLOCKED and what Blood would need:
 
 | Need | Status | What remains blocked |
 |---|---|---|
 | Freestanding target (no libc, no runtime) | Missing — boundary shim | every kernel without the shim |
-| Inline assembly / privileged intrinsics | Missing — traps, GDT/TSS, CR3, MSRs, swapgs, context switch in the boundary | kernel/scheduler code written wholly in Blood |
+| Inline assembly / privileged intrinsics | Missing — traps, GDT/TSS, CR3, MSRs, swapgs, page tables in the boundary | kernel/scheduler code written wholly in Blood |
 | No-allocation runtime mode | Missing — fixed pools | kernel objects must come from static pools |
-| ELF loader scope | Static ET_EXEC only — no dynamic linking, `PT_INTERP`, relocations or ASLR; 2 MiB region | real distro binaries, libc-linked programs |
-| fork semantics | Full 2 MiB copy — no copy-on-write; no sessions/process groups | scalable/cheap process creation |
-| VFS ↔ user FD surface | Partial — hosted table (12 × 8 KiB) plus built-in files; user writes/unlinks do not sync back to the Blood shell VFS | a bidirectional filesystem API |
-| `syscall`/`sysret` SMP safety | Prepared — per-CPU `cpu_local` + `swapgs`; but the build is single-CPU (no AP bring-up, no locking) | multicore |
-| Quotas / accounting | Basic — capability masks + fixed slot/region/FD pools | byte-level accounting |
-| Kernel-fault recovery | Missing — kernel faults still panic and halt | recovery from kernel faults |
-| SMP / AP bring-up | Missing — single CPU only | additional cores |
-| Persistent filesystem / block driver | Missing — hosted files and initrd are in-memory/compiled in | storage stack |
+| SMP / AP bring-up | Blocked — per-CPU GS state and spinlocks exist, but no ACPI/MADT parse, no INIT-SIPI-SIPI AP trampoline, no AP scheduler instance or TLB shootdown | multicore |
+| Dynamic ELF (`PT_INTERP`, relocations, ASLR) | Blocked — static ET_EXEC only, loaded at its linked `0x40000000` | libc-linked/distro binaries |
+| Kernel-fault recovery | Blocked — kernel-mode faults still panic and halt; only user faults and COW resolution resume | recovering from kernel faults |
+| Quotas / accounting | Basic — capability masks + fixed slot/region/FD pools; no byte accounting | resource limits per process |
+| VFS model | Flat hosted table (12 × 8 KiB) + built-in files; no directories, no persistence | real filesystems |
+| Persistent storage | Missing — all in memory / compiled in | NVMe/ATA drivers |
+| In-kernel Blood heap | Missing — the runtime allocator path is unusable in-kernel | dynamic kernel allocations |
 
-**Next:** dynamic ELF support and COW fork would let richer userland run; AP bring-up
-needs locking around the scheduler/allocators before the per-CPU GS design pays off.
+**Next:** AP bring-up needs an ACPI MADT parser, an AP real-mode trampoline and a
+per-CPU scheduler instance; dynamic ELF needs a relocator and more than one region.

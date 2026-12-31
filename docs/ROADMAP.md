@@ -164,6 +164,9 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   the hosted VFS table.
 - Per-CPU GS state (`cpu_local` + `swapgs` on every user↔kernel transition) for the
   `syscall`/`sysret` path.
+- Copy-on-write `fork` over 4 KiB page tables with a refcounted page pool and a
+  resumable `#PF` handler (`run 13`), plus bidirectional VFS/FD sync (hosted table
+  read/dir bridge to the Blood shell) and spinlocks guarding the shared allocators.
 - Shell commands: `help`, `status`, `ticks`, `ps`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `echo`, `panic`, `halt`.
 - Kernel-resident process table (6 thread slots) and an in-memory VFS (8 entries,
@@ -174,9 +177,9 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   code 35.
 
 **Not yet delivered (still BLOCKED / static):**
-- Dynamic ELF (PT_INTERP, relocations, ASLR) and copy-on-write fork; bidirectional VFS/FD sync with the Blood shell VFS.
+- Dynamic ELF (PT_INTERP, relocations, ASLR); directory/persistent filesystem model.
 - Per-process address spaces, capability/quota enforcement.
-- SMP/AP bring-up (the per-CPU GS shape exists, but there is no locking or AP startup), byte-level quotas, kernel-fault recovery.
+- SMP/AP bring-up (per-CPU GS state and spinlocks exist, but there is no MADT parse, AP trampoline, AP scheduler or TLB shootdown), byte-level quotas, kernel-fault recovery.
 - Persistent filesystem and block driver (NVMe/ATA).
 - SMP bring-up.
 

@@ -72,6 +72,9 @@ send() {
   send 'run 10'
   send 'run 11'
   send 'run 12'
+  send 'run 13'
+  sleep 1
+  send 'vfs read fromuser'
   sleep 1
   send 'vfs write motd hello vfs'
   send 'run 3'
@@ -161,6 +164,13 @@ need "fd: create, write, read, readdir and unlink ok"
 need "init.elf: argv[1]=from-exec"
 need "init.elf: env=BLOODOS=1"
 need "init.elf: done"
+
+# COW fork: the child's write to a shared page must not reach the parent
+need "cow: child sees C"
+need "cow: parent sees A"
+
+# bidirectional VFS: a file created and written in user mode is readable by the shell
+need "vfs: fromuser = written by user"
 
 # VFS-backed user FD: after the Blood shell writes "motd", a user open() sees the
 # VFS content instead of the compiled-in file

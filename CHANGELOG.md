@@ -72,6 +72,15 @@ Phase 0; nothing here is released or tagged until approved.
     hosted VFS table increased to 12 files × 8 KiB; `run 11` exercises them.
   - **Per-CPU GS state:** `cpu_local` via `IA32_GS_BASE` and `swapgs` on every
     user↔kernel transition; the `sysretq` path no longer shifts the user RSP.
+  - **Copy-on-write fork:** 4 KiB page tables over a refcounted 16 MiB page pool;
+    `fork` shares pages with a `PTE_COW` bit and the `#PF` handler copies on write
+    (exception handler can resume via `iretq`); `run 13` shows the parent keeping
+    `A` while the child writes `C`.
+  - **Bidirectional VFS/FD sync:** `bloodos_vfs_host_read`/`bloodos_vfs_host_dir`
+    let the Blood shell's `vfs read`/`vfs list` see files user programs create and
+    write (`vfs read fromuser`).
+  - **Locking:** `spin_lock_irqsave` guards the page pool, page-table pool and hosted
+    VFS table (SMP shape only; AP bring-up remains blocked).
   - `docs/BOOT.md` documents the boot path, the boundary and the blocked list.
 
 - **Userspace core modules** with VM tests:

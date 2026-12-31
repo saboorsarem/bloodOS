@@ -240,7 +240,14 @@ is `open` (O_CREAT), `read`, `write`, `close`, `readdir`, `unlink` over a hosted
 VFS table (12 × 8 KiB). All user↔kernel transitions run `swapgs` against a per-CPU
 `cpu_local` struct reached through `IA32_GS_BASE` (the shape SMP needs).
 
-Honest BLOCKED list: dynamic ELF (PT_INTERP/relocations/ASLR), copy-on-write fork,
-bidirectional VFS/FD sync, SMP/AP bring-up and locking, byte-level quotas,
-kernel-fault recovery, persistent storage, in-kernel Blood heap. See
+The user region is 512 × 4 KiB PTEs over a refcounted 16 MiB page pool; `fork`
+write-protects the shared pages with a software `PTE_COW` bit and the `#PF` handler
+resolves COW (the exception stub can now resume via `iretq`). The hosted VFS table is
+two-way: the Blood shell publishes into it and reads/lists it back. Spinlocks guard the
+page pool, page-table pool and hosted table.
+
+Honest BLOCKED list: SMP/AP bring-up (per-CPU GS state and spinlocks exist, but no
+ACPI/MADT parse, AP trampoline, AP scheduler instance or TLB shootdown), dynamic ELF
+(PT_INTERP/relocations/ASLR), directories/persistent storage, byte-level quotas,
+kernel-fault recovery, in-kernel Blood heap. See
 [../GAP_ANALYSIS.md](../GAP_ANALYSIS.md) for the remaining Blood capability gaps.

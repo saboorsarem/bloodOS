@@ -222,6 +222,28 @@ isr_exc_common:
     mov 17*8(%rsp), %rdx        /* RIP */
     mov 18*8(%rsp), %rcx        /* CS: 3 means the fault came from ring 3 */
     call bloodos_exception_handler
+    test %eax, %eax             /* 1 = fault handled, resume the interrupted context */
+    jz 1f
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rbp
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rbx
+    pop %rax
+    add $16, %rsp               /* vector + error code */
+    testb $3, 8(%rsp)
+    jz 2f
+    swapgs
+2:  iretq
 1:  cli
     hlt
     jmp 1b
@@ -792,6 +814,17 @@ dir_done:
     lea fdo_ok(%rip), %rsi
     mov $fdo_ok_len, %edx
     int $0x80
+    mov $5, %eax                /* create "fromuser" for the shell to read */
+    lea fdo_fname(%rip), %rdi
+    mov $8, %esi
+    mov $1, %edx
+    int $0x80
+    mov %eax, %r12d
+    mov $1, %eax
+    mov %r12d, %edi
+    lea fdo_ftext(%rip), %rsi
+    mov $fdo_ftext_len, %edx
+    int $0x80
     mov $2, %eax
     xor %edi, %edi
     int $0x80
@@ -819,6 +852,11 @@ fdo_ok:
 fdo_bad:
     .ascii "fd: unlink did not remove the file\n"
 .set fdo_bad_len, . - fdo_bad
+fdo_fname:
+    .ascii "fromuser"
+fdo_ftext:
+    .ascii "written by user\n"
+.set fdo_ftext_len, . - fdo_ftext
 .align 8
 fdo_buf:
     .skip 32
@@ -871,3 +909,71 @@ ldr_argv:
 ldr_envp:
     .skip 16
 bloodos_ublob_loader_end:
+
+.global bloodos_ublob_cow_start
+.global bloodos_ublob_cow_end
+bloodos_ublob_cow_start:
+    lea cow_var(%rip), %rbx
+    movb $65, (%rbx)            /* 'A' */
+    mov $7, %eax                /* fork() */
+    int $0x80
+    cmp $0, %eax
+    je 1f
+    mov %eax, %r12d
+    mov $10, %eax               /* wait(child, &status) */
+    mov %r12d, %edi
+    lea cow_status(%rip), %rsi
+    int $0x80
+    mov $1, %eax
+    mov $1, %edi
+    lea cow_par(%rip), %rsi
+    mov $cow_par_len, %edx
+    int $0x80
+    mov $1, %eax
+    mov $1, %edi
+    lea cow_var(%rip), %rsi
+    mov $1, %edx
+    int $0x80
+    mov $1, %eax
+    mov $1, %edi
+    lea cow_nl(%rip), %rsi
+    mov $1, %edx
+    int $0x80
+    mov $2, %eax
+    xor %edi, %edi
+    int $0x80
+1:  lea cow_var(%rip), %rbx
+    movb $67, (%rbx)            /* 'C' in the child only */
+    mov $1, %eax
+    mov $1, %edi
+    lea cow_ch(%rip), %rsi
+    mov $cow_ch_len, %edx
+    int $0x80
+    mov $1, %eax
+    mov $1, %edi
+    lea cow_var(%rip), %rsi
+    mov $1, %edx
+    int $0x80
+    mov $1, %eax
+    mov $1, %edi
+    lea cow_nl(%rip), %rsi
+    mov $1, %edx
+    int $0x80
+    mov $2, %eax
+    xor %edi, %edi
+    int $0x80
+2:  jmp 2b
+cow_par:
+    .ascii "cow: parent sees "
+.set cow_par_len, . - cow_par
+cow_ch:
+    .ascii "cow: child sees "
+.set cow_ch_len, . - cow_ch
+cow_nl:
+    .ascii "\n"
+.align 8
+cow_var:
+    .skip 8
+cow_status:
+    .skip 8
+bloodos_ublob_cow_end:

@@ -21,6 +21,8 @@ extern service Console {
     fn thread_caps(i: u64) -> u64 = "bloodos_thread_caps"
     fn thread_exit_code(i: u64) -> u64 = "bloodos_thread_exit_code"
     fn publish(name: [u8], data: [u8]) -> u64 = "bloodos_vfs_publish"
+    fn host_read(name: [u8], out: [u8]) -> u64 = "bloodos_vfs_host_read"
+    fn host_dir(index: u64, out: [u8]) -> u64 = "bloodos_vfs_host_dir"
     fn wait_pid(pid: u64) -> u64 = "bloodos_wait_pid"
 }
 
@@ -268,6 +270,16 @@ fn vfs_read(vfs: Vfs, name: Buff) needs { Console } {
         out("usage: vfs read <path>\n")
         return
     }
+    let hbuf: [u8; 64] = [0; 64]
+    let hn = Console.host_read(name.data[0..name.len], hbuf[0..64])
+    if hn <= 64 {
+        out("vfs: ")
+        write_buff(name)
+        out(" = ")
+        let _ = Console.write(hbuf[0..hn])
+        out("\n")
+        return
+    }
     let idx = vfs_find(vfs, name)
     if idx == 999 {
         out("vfs: no such entry: ")
@@ -289,6 +301,16 @@ fn vfs_read(vfs: Vfs, name: Buff) needs { Console } {
 }
 
 fn vfs_list(vfs: Vfs) needs { Console } {
+    let hb: [u8; 24] = [0; 24]
+    let hi: u64 = 0
+    let hn = Console.host_dir(hi, hb[0..24])
+    while hn > 0 && hi < 16 {
+        out("  host  ")
+        let _ = Console.write(hb[0..hn])
+        out("\n")
+        hi += 1
+        hn = Console.host_dir(hi, hb[0..24])
+    }
     out("vfs: / (")
     out_u64(vfs.count)
     out(" entries)\n")
@@ -343,7 +365,7 @@ fn print_help() needs { Console } {
     out("  run N                    spawn user program N in its own address space:\n")
     out("                           0 hello, 1 fault, 2 spin, 3 file, 4 nocap, 5 peek,\n")
     out("                           6 read0, 7 fork, 8 exec, 9 syscall/sysret,\n")
-    out("                           10 waitfork, 11 fdops, 12 loader (ELF)\n")
+    out("                           10 waitfork, 11 fdops, 12 loader (ELF), 13 cow\n")
     out("  churn N                  spawn+reap N processes (page-table reclamation test)\n")
     out("  panic                    trigger #UD and the panic handler\n")
     out("  halt                     stop the kernel (QEMU exit)\n")
@@ -455,8 +477,8 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs) -> bool needs { Console }
         out("\n")
     } else if same_token(line, t0, "run") {
         let prog = parse_u64(token_buff(line, len, 1))
-        if prog == 999999 || prog > 12 {
-            out("usage: run <0..12>\n")
+        if prog == 999999 || prog > 13 {
+            out("usage: run <0..13>\n")
         } else {
             let pid = Console.spawn_program(prog)
             if pid == 0 {

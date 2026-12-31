@@ -13,6 +13,34 @@ typedef unsigned long long u64;
 typedef long long i64;
 typedef unsigned long usize;
 
+static void mem_zero(void *p, usize n);
+static void mem_copy(void *dst, const void *src, usize n);
+
+/* minimal spinlock for data shared with a future second CPU (single CPU today) */
+typedef struct { volatile u64 locked; } spinlock_t;
+#define SPIN_INIT { 0 }
+static u64 irq_save(void) {
+    u64 f;
+    __asm__ volatile("pushfq; pop %0; cli" : "=r"(f));
+    return f;
+}
+static void irq_restore(u64 f) {
+    __asm__ volatile("push %0; popfq" : : "r"(f));
+}
+static void spin_lock_irqsave(spinlock_t *l, u64 *flags) {
+    *flags = irq_save();
+    while (__atomic_exchange_n(&l->locked, 1, __ATOMIC_ACQUIRE) != 0) {
+        while (__atomic_load_n(&l->locked, __ATOMIC_RELAXED) != 0) __asm__ volatile("pause");
+    }
+}
+static void spin_unlock_irqrestore(spinlock_t *l, u64 flags) {
+    __atomic_store_n(&l->locked, 0, __ATOMIC_RELEASE);
+    irq_restore(flags);
+}
+static spinlock_t page_lock = SPIN_INIT;
+static spinlock_t ptable_lock = SPIN_INIT;
+static spinlock_t hfile_lock = SPIN_INIT;
+
 #include "initrd.h"
 
 struct elf64_ehdr {
@@ -184,6 +212,7 @@ struct thread {
     volatile u64 exit_code;
     u64 parent; /* pid of the forking process, 0 for processes started by the shell */
     u64 reaped;
+    u64 *upt; /* page table mapping the 2 MiB user region at USER_VA_BASE */
     struct fdentry fds[FD_MAX];
 };
 
@@ -259,7 +288,7 @@ static void syscall_msr_init(void) {
 
 /* page-table pages for per-process address spaces (3 pages per process);
  * pt_owner records which slot owns a page so it can be reclaimed on exit. */
-#define PT_PAGES 64
+#define PT_PAGES 128
 static u8 pt_pool[PT_PAGES * 4096] __attribute__((aligned(4096)));
 static int pt_owner[PT_PAGES];
 
@@ -268,25 +297,86 @@ static void pt_init(void) {
 }
 
 static u64 *pt_alloc(int owner) {
+    u64 flags;
+    spin_lock_irqsave(&ptable_lock, &flags);
+    u64 *result = 0;
     for (int i = 0; i < PT_PAGES; i++) {
         if (pt_owner[i] != -1) continue;
         pt_owner[i] = owner;
-        u64 *p = (u64 *)&pt_pool[(usize)i * 4096];
-        for (int j = 0; j < 512; j++) p[j] = 0;
-        return p;
+        result = (u64 *)&pt_pool[(usize)i * 4096];
+        break;
     }
-    return 0;
+    spin_unlock_irqrestore(&ptable_lock, flags);
+    if (result != 0) mem_zero(result, 4096);
+    return result;
 }
 
 static void pt_free_slot(int slot) {
+    u64 flags;
+    spin_lock_irqsave(&ptable_lock, &flags);
     for (int i = 0; i < PT_PAGES; i++) {
         if (pt_owner[i] == slot) pt_owner[i] = -1;
     }
+    spin_unlock_irqrestore(&ptable_lock, flags);
 }
 
-/* one 2 MiB physical region per slot, mapped at USER_VA_BASE in that process */
-static u8 user_pool[SLOT_MAX * USER_REGION_SIZE] __attribute__((aligned(USER_REGION_SIZE)));
+/* user memory: a shared pool of 4 KiB pages (16 MiB) with refcounts so fork can
+ * share pages copy-on-write; each process maps 512 pages at USER_VA_BASE via its PT */
+#define PAGE_SIZE 4096
+#define REGION_PAGES 512
+#define POOL_PAGES (SLOT_MAX * REGION_PAGES)
+#define PTE_COW 0x200ULL
+static u8 user_pool[POOL_PAGES * PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+static u16 page_refs[POOL_PAGES];
+static u64 page_hint = 0;
 static u8 proc_kstack[SLOT_MAX][THREAD_STACK] __attribute__((aligned(16)));
+
+
+
+static u64 page_alloc(void) {
+    u64 flags;
+    spin_lock_irqsave(&page_lock, &flags);
+    u64 pa = 0;
+    for (u64 n = 0; n < POOL_PAGES; n++) {
+        u64 i = (page_hint + n) % POOL_PAGES;
+        if (page_refs[i] == 0) {
+            page_refs[i] = 1;
+            page_hint = i + 1;
+            pa = (u64)&user_pool[i * PAGE_SIZE];
+            break;
+        }
+    }
+    spin_unlock_irqrestore(&page_lock, flags);
+    if (pa != 0) mem_zero((void *)pa, PAGE_SIZE);
+    return pa;
+}
+
+static void page_unref(u64 pa) {
+    if (pa < (u64)&user_pool[0] || pa >= (u64)&user_pool[POOL_PAGES * PAGE_SIZE]) return;
+    u64 i = (pa - (u64)&user_pool[0]) / PAGE_SIZE;
+    u64 flags;
+    spin_lock_irqsave(&page_lock, &flags);
+    if (page_refs[i] > 0) page_refs[i]--;
+    spin_unlock_irqrestore(&page_lock, flags);
+}
+
+static void page_incref(u64 pa) {
+    if (pa < (u64)&user_pool[0] || pa >= (u64)&user_pool[POOL_PAGES * PAGE_SIZE]) return;
+    u64 i = (pa - (u64)&user_pool[0]) / PAGE_SIZE;
+    u64 flags;
+    spin_lock_irqsave(&page_lock, &flags);
+    page_refs[i]++;
+    spin_unlock_irqrestore(&page_lock, flags);
+}
+
+static u64 page_refcount(u64 pa) {
+    if (pa < (u64)&user_pool[0] || pa >= (u64)&user_pool[POOL_PAGES * PAGE_SIZE]) return 0;
+    u64 i = (pa - (u64)&user_pool[0]) / PAGE_SIZE;
+    return page_refs[i];
+}
+
+static int cow_fault(u64 slot, u64 va);
+static u8 *user_page_writable(u64 slot, u64 va);
 
 static inline void load_cr3(u64 cr3) {
     __asm__ volatile("mov %0, %%cr3" : : "r"(cr3) : "memory");
@@ -306,6 +396,7 @@ extern u8 bloodos_ublob_sysq_start[], bloodos_ublob_sysq_end[];
 extern u8 bloodos_ublob_waitfork_start[], bloodos_ublob_waitfork_end[];
 extern u8 bloodos_ublob_fdops_start[], bloodos_ublob_fdops_end[];
 extern u8 bloodos_ublob_loader_start[], bloodos_ublob_loader_end[];
+extern u8 bloodos_ublob_cow_start[], bloodos_ublob_cow_end[];
 
 struct ublob {
     const char *name;
@@ -328,6 +419,7 @@ static const struct ublob ublobs[] = {
     { "waitfork", bloodos_ublob_waitfork_start, bloodos_ublob_waitfork_end, CAP_CONSOLE | CAP_TICKS },
     { "fdops", bloodos_ublob_fdops_start, bloodos_ublob_fdops_end, CAP_CONSOLE | CAP_VFS | CAP_TICKS },
     { "loader", bloodos_ublob_loader_start, bloodos_ublob_loader_end, CAP_CONSOLE | CAP_TICKS },
+    { "cow", bloodos_ublob_cow_start, bloodos_ublob_cow_end, CAP_CONSOLE | CAP_TICKS },
 };
 
 #define UBLOB_COUNT (sizeof(ublobs) / sizeof(ublobs[0]))
@@ -364,6 +456,8 @@ static u64 hfile_count = 0;
 
 u64 bloodos_vfs_publish(const u8 *name, u64 name_len, const u8 *data, u64 data_len) {
     if (name_len == 0 || name_len > 24 || data_len > HFILE_DATA) return 0;
+    u64 lockf;
+    spin_lock_irqsave(&hfile_lock, &lockf);
     for (u64 i = 0; i < hfile_count; i++) {
         if (!hfiles[i].used || hfiles[i].name_len != name_len) continue;
         int match = 1;
@@ -372,16 +466,64 @@ u64 bloodos_vfs_publish(const u8 *name, u64 name_len, const u8 *data, u64 data_l
         if (!match) continue;
         hfiles[i].data_len = data_len;
         for (u64 j = 0; j < data_len; j++) hfiles[i].data[j] = data[j];
+        spin_unlock_irqrestore(&hfile_lock, lockf);
         return 1;
     }
-    if (hfile_count >= HFILE_MAX) return 0;
+    if (hfile_count >= HFILE_MAX) {
+        spin_unlock_irqrestore(&hfile_lock, lockf);
+        return 0;
+    }
     struct hfile *h = &hfiles[hfile_count++];
     h->used = 1;
     h->name_len = name_len;
     for (u64 j = 0; j < name_len; j++) h->name[j] = (char)name[j];
     h->data_len = data_len;
     for (u64 j = 0; j < data_len; j++) h->data[j] = data[j];
+    spin_unlock_irqrestore(&hfile_lock, lockf);
     return 1;
+}
+
+/* read a hosted file into a kernel buffer (called from the Blood shell) */
+u64 bloodos_vfs_host_read(const u8 *name, u64 name_len, u8 *out, u64 cap) {
+    if (name_len == 0 || name_len > 23 || cap == 0) return (u64)-1;
+    u64 lockf;
+    spin_lock_irqsave(&hfile_lock, &lockf);
+    u64 found = (u64)-1;
+    for (u64 h = 0; h < hfile_count; h++) {
+        if (!hfiles[h].used || hfiles[h].name_len != name_len) continue;
+        int match = 1;
+        for (u64 j = 0; j < name_len; j++)
+            if ((u8)hfiles[h].name[j] != name[j]) { match = 0; break; }
+        if (match) { found = h; break; }
+    }
+    u64 n = (u64)-1;
+    if (found != (u64)-1) {
+        n = hfiles[found].data_len;
+        if (n > cap) n = cap;
+        for (u64 j = 0; j < n; j++) out[j] = hfiles[found].data[j];
+    }
+    spin_unlock_irqrestore(&hfile_lock, lockf);
+    return n;
+}
+
+/* name of hosted file #index (0 when exhausted) */
+u64 bloodos_vfs_host_dir(u64 index, u8 *out, u64 cap) {
+    u64 lockf;
+    spin_lock_irqsave(&hfile_lock, &lockf);
+    u64 count = 0;
+    u64 n = 0;
+    for (u64 h = 0; h < hfile_count; h++) {
+        if (!hfiles[h].used) continue;
+        if (count == index) {
+            n = hfiles[h].name_len;
+            if (n > cap) n = cap;
+            for (u64 j = 0; j < n; j++) out[j] = (u8)hfiles[h].name[j];
+            break;
+        }
+        count++;
+    }
+    spin_unlock_irqrestore(&hfile_lock, lockf);
+    return n;
 }
 
 static void initrd_publish(void) {
@@ -394,7 +536,98 @@ static int user_ptr_ok(u64 p, u64 len) {
     u64 end = USER_VA_BASE + USER_REGION_SIZE;
     if (p < USER_VA_BASE || p > end) return 0;
     if (len > end - p) return 0;
+    struct thread *t = &threads[current_thread];
+    if (t->upt == 0) return 0;
+    u64 first = (p - USER_VA_BASE) >> 12;
+    u64 last = len == 0 ? first : ((p - USER_VA_BASE + len - 1) >> 12);
+    for (u64 i = first; i <= last && i < REGION_PAGES; i++) {
+        if ((t->upt[i] & 1) == 0) return 0;
+    }
     return 1;
+}
+
+/* resolve a copy-on-write PTE for slot at va: allocate a private page when shared */
+static int cow_fault(u64 slot, u64 va) {
+    struct thread *t = &threads[slot];
+    if (t->upt == 0) return 0;
+    if (va < USER_VA_BASE || va >= USER_VA_BASE + USER_REGION_SIZE) return 0;
+    u64 idx = (va - USER_VA_BASE) >> 12;
+    u64 pte = t->upt[idx];
+    if ((pte & 1) == 0) return 0;
+    if ((pte & PTE_COW) == 0) return (pte & 2) != 0;
+    u64 old_pa = pte & ~0xFFFULL;
+    if (page_refcount(old_pa) > 1) {
+        u64 np = page_alloc();
+        if (np == 0) return 0;
+        mem_copy((void *)np, (const void *)old_pa, PAGE_SIZE);
+        page_unref(old_pa);
+        t->upt[idx] = np | 0x7;
+    } else {
+        t->upt[idx] = old_pa | 0x7;
+    }
+    if (slot == current_thread) __asm__ volatile("invlpg (%0)" : : "r"(va) : "memory");
+    return 1;
+}
+
+/* pointer to a kernel-writable copy of the page holding va (COW resolved) */
+static u8 *user_page_writable(u64 slot, u64 va) {
+    struct thread *t = &threads[slot];
+    if (t->upt == 0) return 0;
+    if (va < USER_VA_BASE || va >= USER_VA_BASE + USER_REGION_SIZE) return 0;
+    u64 idx = (va - USER_VA_BASE) >> 12;
+    u64 pte = t->upt[idx];
+    if ((pte & 1) == 0) return 0;
+    if ((pte & PTE_COW) != 0) {
+        if (!cow_fault(slot, va)) return 0;
+        pte = t->upt[idx];
+    }
+    return (u8 *)((pte & ~0xFFFULL) + (va & 0xFFF));
+}
+
+/* kernel copies into/out of a process region (used by syscalls and the loader) */
+static int user_write(u64 slot, u64 va, const u8 *src, u64 len) {
+    u64 done = 0;
+    while (done < len) {
+        u64 cur = va + done;
+        u8 *p = user_page_writable(slot, cur);
+        if (p == 0) return 0;
+        u64 n = PAGE_SIZE - (cur & 0xFFF);
+        if (n > len - done) n = len - done;
+        mem_copy(p, src + done, n);
+        done += n;
+    }
+    return 1;
+}
+
+
+
+/* replace a slot's whole user region with 512 fresh private pages */
+static int user_reset_region(u64 slot) {
+    struct thread *t = &threads[slot];
+    if (t->upt == 0) return 0;
+    for (u64 i = 0; i < REGION_PAGES; i++) {
+        u64 pte = t->upt[i];
+        if (pte & 1) page_unref(pte & ~0xFFFULL);
+        u64 np = page_alloc();
+        if (np == 0) return 0;
+        t->upt[i] = np | 0x7;
+    }
+    if (slot == current_thread) load_cr3(threads[slot].cr3);
+    return 1;
+}
+
+/* drop a process's user pages (refcounted) and its page-table pages */
+static void free_user_mem(u64 slot) {
+    struct thread *t = &threads[slot];
+    if (t->upt != 0) {
+        for (u64 i = 0; i < REGION_PAGES; i++) {
+            u64 pte = t->upt[i];
+            if (pte & 1) page_unref(pte & ~0xFFFULL);
+            t->upt[i] = 0;
+        }
+        t->upt = 0;
+    }
+    pt_free_slot((int)slot);
 }
 
 static void user_init(void) {
@@ -444,10 +677,13 @@ static const char *exc_name(u64 vec) {
     return vec < 32 ? names[vec] : "unknown";
 }
 
-void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
+u64 bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
     u64 cr2 = 0;
     if (vector == 14) __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
     outb(0x20, 0x20);
+    if (vector == 14 && (errcode & 2) != 0 && (cs & 3) == 3) {
+        if (cow_fault(current_thread, cr2)) return 1; /* copy-on-write resolved */
+    }
     if ((cs & 3) == 3) {
         bloodos_serial_puts("USERFAULT: ring-3 process killed");
         bloodos_serial_puts("\n");
@@ -473,7 +709,7 @@ void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
         struct thread *t = &threads[current_thread];
         t->exit_code = 139;
         t->state = 2;
-        pt_free_slot((int)current_thread);
+        free_user_mem(current_thread);
         sched_pick();
         for (;;) __asm__ volatile("hlt");
     }
@@ -500,6 +736,7 @@ void bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
     bloodos_serial_puts("  action: halting machine");
     bloodos_serial_puts(nl);
     bloodos_qemu_exit(0x11);
+    return 0;
 }
 
 void bloodos_panic_trigger(void) {
@@ -596,7 +833,7 @@ static u64 user_read_cstr(u64 va, char *out, u64 cap) {
     return n;
 }
 
-static int elf_load_image(const u8 *img, u64 img_len, u64 region, u64 *entry_out) {
+static int elf_load_image(const u8 *img, u64 img_len, u64 slot, u64 *entry_out) {
     if (img_len < sizeof(struct elf64_ehdr)) return 0;
     const struct elf64_ehdr *eh = (const struct elf64_ehdr *)img;
     if (eh->ident[0] != 0x7f || eh->ident[1] != 'E' || eh->ident[2] != 'L' || eh->ident[3] != 'F') return 0;
@@ -612,11 +849,11 @@ static int elf_load_image(const u8 *img, u64 img_len, u64 region, u64 *entry_out
         if (ph->vaddr - USER_VA_BASE + ph->memsz > USER_REGION_SIZE) return 0;
         if (ph->offset + ph->filesz > img_len) return 0;
     }
-    mem_zero((void *)region, USER_REGION_SIZE);
+    if (!user_reset_region(slot)) return 0;
     for (u16 i = 0; i < eh->phnum; i++) {
         const struct elf64_phdr *ph = (const struct elf64_phdr *)(img + eh->phoff + (u64)i * eh->phentsize);
         if (ph->type != 1) continue;
-        mem_copy((void *)(region + (ph->vaddr - USER_VA_BASE)), img + ph->offset, ph->filesz);
+        if (!user_write(slot, ph->vaddr, img + ph->offset, ph->filesz)) return 0;
     }
     *entry_out = eh->entry;
     return 1;
@@ -652,7 +889,7 @@ static u64 do_exec(struct syscall_frame *f, struct thread *t) {
         }
     }
 
-    u64 region = (u64)&user_pool[current_thread * USER_REGION_SIZE];
+    u64 slot = current_thread;
     u64 entry = 0;
     const char *prog_name = 0;
     u64 prog_caps = t->caps;
@@ -666,7 +903,7 @@ static u64 do_exec(struct syscall_frame *f, struct thread *t) {
         if (match) { hfound = h; break; }
     }
     if (hfound != (u64)-1) {
-        if (!elf_load_image(hfiles[hfound].data, hfiles[hfound].data_len, region, &entry)) return (u64)-1;
+        if (!elf_load_image(hfiles[hfound].data, hfiles[hfound].data_len, slot, &entry)) return (u64)-1;
         prog_name = hfiles[hfound].name;
         prog_caps = CAP_CONSOLE | CAP_TICKS | CAP_VFS;
     } else {
@@ -682,46 +919,47 @@ static u64 do_exec(struct syscall_frame *f, struct thread *t) {
             if (match) { prog = k; break; }
         }
         if (prog == UBLOB_COUNT) return (u64)-1;
-        mem_zero((void *)region, USER_REGION_SIZE);
-        mem_copy((void *)region, ublobs[prog].start, (u64)(ublobs[prog].end - ublobs[prog].start));
+        if (!user_reset_region(slot)) return (u64)-1;
+        if (!user_write(slot, USER_VA_BASE, ublobs[prog].start, (u64)(ublobs[prog].end - ublobs[prog].start)))
+            return (u64)-1;
         entry = USER_VA_BASE;
         prog_name = ublobs[prog].name;
         prog_caps = ublobs[prog].caps;
     }
 
-    u64 cur = USER_VA_BASE + USER_REGION_SIZE - 0x8000;
-    u64 arg_vas[4];
-    u64 env_vas[4];
+    u8 sbuf[512];
+    u64 slen = 0;
+    u64 arg_off[4];
+    u64 env_off[4];
     for (u64 i = 0; i < argc; i++) {
+        arg_off[i] = slen;
         u64 len = 0;
         while (args[i][len] != 0) len++;
-        arg_vas[i] = cur;
-        for (u64 j = 0; j <= len; j++)
-            *(volatile u8 *)(region + (cur - USER_VA_BASE) + j) = (u8)args[i][j];
-        cur += len + 1;
+        for (u64 j = 0; j <= len; j++) sbuf[slen++] = (u8)args[i][j];
     }
     for (u64 i = 0; i < envc; i++) {
+        env_off[i] = slen;
         u64 len = 0;
         while (envs[i][len] != 0) len++;
-        env_vas[i] = cur;
-        for (u64 j = 0; j <= len; j++)
-            *(volatile u8 *)(region + (cur - USER_VA_BASE) + j) = (u8)envs[i][j];
-        cur += len + 1;
+        for (u64 j = 0; j <= len; j++) sbuf[slen++] = (u8)envs[i][j];
     }
-    cur = (cur + 7) & ~7ULL;
-    u64 argv_va = cur;
+    slen = (slen + 7) & ~7ULL;
+    u64 sbuf_base = USER_VA_BASE + USER_REGION_SIZE - 0x8000;
+    u64 argv_off = slen;
     for (u64 i = 0; i < argc; i++) {
-        *(volatile u64 *)(region + (cur - USER_VA_BASE)) = arg_vas[i];
-        cur += 8;
+        u64 ptr = sbuf_base + arg_off[i];
+        for (u64 b = 0; b < 8; b++) sbuf[slen++] = (u8)(ptr >> (8 * b));
     }
-    *(volatile u64 *)(region + (cur - USER_VA_BASE)) = 0;
-    cur += 8;
-    u64 envp_va = cur;
+    for (u64 b = 0; b < 8; b++) sbuf[slen++] = 0;
+    u64 envp_off = slen;
     for (u64 i = 0; i < envc; i++) {
-        *(volatile u64 *)(region + (cur - USER_VA_BASE)) = env_vas[i];
-        cur += 8;
+        u64 ptr = sbuf_base + env_off[i];
+        for (u64 b = 0; b < 8; b++) sbuf[slen++] = (u8)(ptr >> (8 * b));
     }
-    *(volatile u64 *)(region + (cur - USER_VA_BASE)) = 0;
+    for (u64 b = 0; b < 8; b++) sbuf[slen++] = 0;
+    if (!user_write(slot, sbuf_base, sbuf, slen)) return (u64)-1;
+    u64 argv_va = sbuf_base + argv_off;
+    u64 envp_va = sbuf_base + envp_off;
 
     t->name = prog_name;
     t->caps = prog_caps;
@@ -766,7 +1004,7 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
     case 2: { /* exit(code) */
         t->exit_code = f->rdi & 0xFF;
         t->state = 2;
-        pt_free_slot((int)current_thread);
+        free_user_mem(current_thread);
         sched_pick();
         for (;;) __asm__ volatile("hlt");
         return 0;
@@ -780,12 +1018,14 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         u64 fd = f->rdi;
         if (fd == 0) {
             if ((t->caps & CAP_CONSOLE) == 0) return (u64)-1;
+            u8 tmp[64];
             u64 n = 0;
-            while (n < f->rdx) {
+            while (n < f->rdx && n < 64) {
                 i64 c = bloodos_serial_getc();
                 if (c < 0) break;
-                ((u8 *)f->rsi)[n++] = (u8)c;
+                tmp[n++] = (u8)c;
             }
+            if (!user_write(current_thread, f->rsi, tmp, n)) return (u64)-1;
             return n;
         }
         if (fd >= FD_MAX) return (u64)-1;
@@ -793,7 +1033,7 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         if (e->kind != 3) return (u64)-1;
         u64 avail = e->len - e->off;
         u64 n = f->rdx < avail ? f->rdx : avail;
-        for (u64 i = 0; i < n; i++) ((u8 *)f->rsi)[i] = (u8)e->data[e->off + i];
+        if (!user_write(current_thread, f->rsi, (const u8 *)e->data + e->off, n)) return (u64)-1;
         e->off += n;
         return n;
     }
@@ -871,21 +1111,33 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         if (t->kind != 1) return (u64)-1;
         u64 idx = pick_free_slot();
         if (idx == SLOT_MAX) return (u64)-1;
-        pt_free_slot((int)idx);
+        free_user_mem(idx);
         u64 *pml4 = pt_alloc((int)idx);
         u64 *pdpt = pt_alloc((int)idx);
-        u64 *upd = pt_alloc((int)idx);
-        if (!pml4 || !pdpt || !upd) {
+        u64 *pd = pt_alloc((int)idx);
+        u64 *pt = pt_alloc((int)idx);
+        if (!pml4 || !pdpt || !pd || !pt) {
             pt_free_slot((int)idx);
             return (u64)-1;
         }
-        u64 src = (u64)&user_pool[current_thread * USER_REGION_SIZE];
-        u64 dst = (u64)&user_pool[idx * USER_REGION_SIZE];
-        mem_copy((void *)dst, (const void *)src, USER_REGION_SIZE);
         pml4[0] = (u64)pdpt | 0x7;
         pdpt[0] = (u64)pd_table | 0x3;
-        pdpt[1] = (u64)upd | 0x7;
-        upd[0] = dst | 0x87;
+        pdpt[1] = (u64)pd | 0x7;
+        pd[0] = (u64)pt | 0x7;
+        /* copy-on-write: share every page, write-protect it in both processes */
+        for (u64 i = 0; i < REGION_PAGES; i++) {
+            u64 pte = t->upt[i];
+            if ((pte & 1) == 0) {
+                pt[i] = 0;
+                continue;
+            }
+            u64 pa = pte & ~0xFFFULL;
+            page_incref(pa);
+            u64 cow_pte = (pte & ~0x2ULL) | PTE_COW;
+            pt[i] = cow_pte;
+            t->upt[i] = cow_pte;
+        }
+        load_cr3(t->cr3); /* flush the parent TLB so the write-protection applies */
         if (idx >= nthreads) nthreads = idx + 1;
         struct thread *ch = &threads[idx];
         mem_zero(ch, sizeof(*ch));
@@ -894,6 +1146,7 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
         ch->name = t->name;
         ch->kind = 1;
         ch->cr3 = (u64)pml4;
+        ch->upt = pt;
         ch->caps = t->caps;
         ch->parent = t->id;
         ch->kstack_top = (u64)&proc_kstack[idx][THREAD_STACK];
@@ -934,7 +1187,12 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
                 if (threads[i].reaped) continue;
                 if (threads[i].parent != t->id) continue;
                 if (want != 0 && threads[i].id != want) continue;
-                if (status_va != 0) *(volatile u64 *)status_va = threads[i].exit_code;
+                if (status_va != 0) {
+                    u64 st = threads[i].exit_code;
+                    u8 sb[8];
+                    for (u64 b = 0; b < 8; b++) sb[b] = (u8)(st >> (8 * b));
+                    if (!user_write(current_thread, status_va, sb, 8)) return (u64)-1;
+                }
                 threads[i].reaped = 1;
                 return threads[i].id;
             }
@@ -954,7 +1212,7 @@ static u64 syscall_dispatch(struct syscall_frame *f) {
             if (count == want) {
                 u64 n = hfiles[h].name_len;
                 if (n > cap) n = cap;
-                for (u64 j = 0; j < n; j++) ((u8 *)f->rsi)[j] = (u8)hfiles[h].name[j];
+                if (!user_write(current_thread, f->rsi, (const u8 *)hfiles[h].name, n)) return (u64)-1;
                 return n;
             }
             count++;
@@ -1025,25 +1283,40 @@ u64 bloodos_spawn_user(u64 prog) {
         __asm__ volatile("sti");
         return 0;
     }
-    pt_free_slot((int)idx);
+    free_user_mem(idx);
     u64 *pml4 = pt_alloc((int)idx);
     u64 *pdpt = pt_alloc((int)idx);
-    u64 *upd = pt_alloc((int)idx);
-    if (!pml4 || !pdpt || !upd) {
+    u64 *pd = pt_alloc((int)idx);
+    u64 *pt = pt_alloc((int)idx);
+    if (!pml4 || !pdpt || !pd || !pt) {
         pt_free_slot((int)idx);
         __asm__ volatile("sti");
         return 0;
     }
-    u64 region = (u64)&user_pool[idx * USER_REGION_SIZE];
-    mem_zero((void *)region, USER_REGION_SIZE);
-    mem_copy((void *)region, ublobs[prog].start, (u64)(ublobs[prog].end - ublobs[prog].start));
-    pml4[0] = (u64)pdpt | 0x7;   /* user bit so the user region below is reachable */
-    pdpt[0] = (u64)pd_table | 0x3; /* kernel identity map: supervisor only */
-    pdpt[1] = (u64)upd | 0x7;      /* user region at 1 GiB */
-    upd[0] = region | 0x87;        /* 2 MiB user page: present|rw|user|ps */
+    pml4[0] = (u64)pdpt | 0x7;      /* user bit so the user region below is reachable */
+    pdpt[0] = (u64)pd_table | 0x3;  /* kernel identity map: supervisor only */
+    pdpt[1] = (u64)pd | 0x7;        /* user region at 1 GiB */
+    pd[0] = (u64)pt | 0x7;          /* 512 x 4 KiB pages => 2 MiB */
+    for (u64 i = 0; i < REGION_PAGES; i++) {
+        u64 np = page_alloc();
+        if (np == 0) {
+            for (u64 k = 0; k < i; k++) page_unref(pt[k] & ~0xFFFULL);
+            pt_free_slot((int)idx);
+            __asm__ volatile("sti");
+            return 0;
+        }
+        pt[i] = np | 0x7;
+    }
     if (idx >= nthreads) nthreads = idx + 1;
     struct thread *t = &threads[idx];
     mem_zero(t, sizeof(*t));
+    t->upt = pt;
+    u64 blob_len = (u64)(ublobs[prog].end - ublobs[prog].start);
+    if (!user_write(idx, USER_VA_BASE, ublobs[prog].start, blob_len)) {
+        free_user_mem(idx);
+        __asm__ volatile("sti");
+        return 0;
+    }
     t->id = next_thread_id++;
     t->state = 0;
     t->name = ublobs[prog].name;
@@ -1089,7 +1362,7 @@ u64 bloodos_kill_thread(u64 idx) {
         return 0;
     }
     threads[idx].state = 2;
-    if (threads[idx].kind == 1) pt_free_slot((int)idx);
+    if (threads[idx].kind == 1) free_user_mem(idx);
     __asm__ volatile("sti");
     return 1;
 }
