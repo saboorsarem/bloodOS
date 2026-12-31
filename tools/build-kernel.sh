@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the bloodOS kernel image:
-#   1. Blood kernel -> x86-64 ELF static library (Blood 0.0.26)
+#   1. Blood kernel -> x86-64 ELF static library (Blood 0.0.28)
 #   2. boot/boot.S + boot/shim.c -> freestanding objects (clang)
 #   3. link with boot/linker.ld -> build/kernel/kernel.elf (multiboot)
 set -euo pipefail
