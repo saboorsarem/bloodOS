@@ -23,6 +23,14 @@
   <img src="assets/cover.svg" alt="bloodOS cover — bootable x86-64 kernel, ring 3, COW fork, static ELF64, SMP bring-up" width="100%">
 </p>
 
+<p align="center">
+  [**English**](README.md) · [Español](docs/readmes/README.es.md) · [Português](docs/readmes/README.pt.md) · [Deutsch](docs/readmes/README.de.md) · [Français](docs/readmes/README.fr.md) · [简体中文](docs/readmes/README.zh-CN.md) · [繁體中文](docs/readmes/README.zh-TW.md) · [한국어](docs/readmes/README.ko.md) · [日本語](docs/readmes/README.ja.md) · [العربية](docs/readmes/README.ar.md) · [Русский](docs/readmes/README.ru.md) · [Italiano](docs/readmes/README.it.md) · [Nederlands](docs/readmes/README.nl.md) · [Polski](docs/readmes/README.pl.md) · [Čeština](docs/readmes/README.cs.md) · [Bahasa Indonesia](docs/readmes/README.id.md) · [Bahasa Melayu](docs/readmes/README.ms.md) · [ไทย](docs/readmes/README.th.md) · [हिन्दी](docs/readmes/README.hi.md) · [עברית](docs/readmes/README.he.md) · [Tiếng Việt](docs/readmes/README.vi.md) · [Türkçe](docs/readmes/README.tr.md) · [Magyar](docs/readmes/README.hu.md) · [دری](docs/readmes/README.prs.md)
+</p>
+
+<p align="center">
+  <a href="https://x.com/saborsarem"><img src="assets/badges/x-follow.svg" alt="Follow me on X"></a>
+</p>
+
 > **Project status: experimental (`0.1.0`, no tagged release yet).** `main` carries active
 > kernel bring-up and the Phase 1 userspace core. The kernel boots in QEMU and passes a
 > scripted CI boot test, but it is **not yet a usable operating system**: the scheduler runs

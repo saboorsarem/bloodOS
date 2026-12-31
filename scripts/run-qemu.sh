@@ -110,7 +110,7 @@ send() {
   send 'cpus'
   send 'run 2'
   send 'run 2'
-  sleep 1
+  sleep 2
   send 'ps'
   send 'kill 1'
   send 'ps'
