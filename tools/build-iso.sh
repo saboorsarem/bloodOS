@@ -44,7 +44,7 @@ grub-mkrescue -o "$(wpath "$ISO")" "$(wpath "$TREE")" --quiet
 ls -lh "$ISO"
 
 if command -v xorriso >/dev/null 2>&1; then
-  if xorriso -indev "$(wpath "$ISO")" -report_el_torito plain 2>/dev/null | grep -q "El Torito boot img.*efi"; then
+  if xorriso -indev "$(wpath "$ISO")" -report_el_torito plain 2>/dev/null | grep -qi "efi"; then
     echo "ISO is hybrid: BIOS (GRUB multiboot) + UEFI (El Torito EFI image)"
   else
     echo "ISO built for BIOS only (install grub-efi-amd64-bin to add the UEFI boot image)"
