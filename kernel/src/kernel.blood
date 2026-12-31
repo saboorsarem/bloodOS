@@ -31,6 +31,7 @@ extern service Console {
     fn cpu_work(i: u64) -> u64 = "bloodos_cpu_work"
     fn smp_work(n: u64) -> u64 = "bloodos_smp_work"
     fn disk_read(lba: u64, out: [u8]) -> u64 = "bloodos_disk_read"
+    fn disk_write(lba: u64, data: [u8]) -> u64 = "bloodos_disk_write"
     fn wait_pid(pid: u64) -> u64 = "bloodos_wait_pid"
 }
 
@@ -612,6 +613,38 @@ fn fs_cmd(line: [u8; 96], len: u64) needs { Console } {
                 let _ = Console.write(cb[0..size])
                 out("\n")
             }
+        } else if same_token(line, sub, "write") && bofs_name_eq(sb, o, arg) {
+            found = true
+            let payload = tail_buff(line, len, token(line, len, 2).end)
+            if payload.len > 511 {
+                out("fs: payload too long (max 511)\n")
+            } else {
+                let sec: [u8; 512] = [0; 512]
+                let k2: u64 = 0
+                while k2 < payload.len {
+                    sec[k2] = payload.data[k2]
+                    k2 += 1
+                }
+                let wr = Console.disk_write(lba, sec[0..512])
+                if wr < 512 {
+                    out("fs: sector write failed\n")
+                } else {
+                    sb[o + 20] = (payload.len & 255).to_u8()
+                    sb[o + 21] = ((payload.len >> 8) & 255).to_u8()
+                    sb[o + 22] = 0
+                    sb[o + 23] = 0
+                    let wr2 = Console.disk_write(1, sb[0..512])
+                    if wr2 < 512 {
+                        out("fs: superblock update failed\n")
+                    } else {
+                        out("fs: wrote ")
+                        out_u64(payload.len)
+                        out(" byte(s) to ")
+                        let _ = Console.write(sb[o..o + nl])
+                        out("\n")
+                    }
+                }
+            }
         } else if same_token(line, sub, "mount") {
             let cb2: [u8; 512] = [0; 512]
             let rn2 = Console.disk_read(lba, cb2[0..512])
@@ -630,13 +663,13 @@ fn fs_cmd(line: [u8; 96], len: u64) needs { Console } {
         }
         i += 1
     }
-    if same_token(line, sub, "read") && !found {
+    if (same_token(line, sub, "read") || same_token(line, sub, "write")) && !found {
         out("fs: no such file: ")
         write_buff(arg)
         out("\n")
     }
-    if !same_token(line, sub, "ls") && !same_token(line, sub, "read") && !same_token(line, sub, "mount") {
-        out("usage: fs ls|read <name>|mount\n")
+    if !same_token(line, sub, "ls") && !same_token(line, sub, "read") && !same_token(line, sub, "mount") && !same_token(line, sub, "write") {
+        out("usage: fs ls|read <name>|write <name> <text>|mount\n")
     }
 }
 

@@ -93,6 +93,8 @@ send() {
   send 'fs ls'
   send 'fs read hello.txt'
   send 'fs mount'
+  send 'fs write hello.txt hi from bloodOS write path'
+  send 'fs read hello.txt'
   send 'vfs read readme.txt'
   send 'vfs read disk0'
   sleep 1
@@ -283,6 +285,14 @@ need "hello.txt  lba 3  16 bytes"
 need "fs: hello.txt = hello from BOFS!"
 need "fs: mounted hello.txt into the hosted VFS"
 need "vfs: readme.txt = readme: bloodOS BOFS"
+# BOFS write: an in-place write of an existing file updates its sector and the
+# superblock size, and the new bytes really land in the disk image
+need "fs: wrote 26 byte(s) to hello.txt"
+need "fs: hello.txt = hi from bloodOS write path"
+if ! grep -aq "hi from bloodOS write path" "$DISK"; then
+  echo "FAIL: BOFS write did not reach the disk image" >&2
+  exit 1
+fi
 
 # per-CPU run queues: jobs queued on the AP are executed and counted there
 need "work: queued 8 job(s) on APs"

@@ -203,8 +203,9 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
 - **BOFS read-only filesystem.** LBA 1 of the ATA disk holds a superblock (`BOFS`,
   entry count) followed by 24-byte directory entries (16-byte name, u32 LBA, u32 size);
   `fs ls` prints the directory, `fs read <name>` reads a file's sector and prints it,
-  and `fs mount` publishes every file into the hosted VFS so `vfs list`/`vfs read`
-  see them. Writes and NVMe remain blocked.
+  `fs write <name> <text>` rewrites that file in place (ATA WRITE SECTORS + cache flush,
+  superblock size updated) and `fs mount` publishes every file into the hosted VFS so
+  `vfs list`/`vfs read` see them. File creation and NVMe remain blocked.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `work N`, `disk`, `fs ls|read|mount`, `heap`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,

@@ -86,6 +86,10 @@ static inline void outb(u16 port, u8 value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
 
+static inline void outw(u16 port, u16 value) {
+    __asm__ volatile("outw %0, %1" : : "a"(value), "Nd"(port));
+}
+
 static inline u16 inw(u16 port) {
     u16 v;
     __asm__ volatile("inw %1, %0" : "=a"(v) : "Nd"(port));
@@ -861,6 +865,38 @@ u64 bloodos_disk_read(u64 lba, u8 *out, u64 cap) {
         }
         rc = 512;
     }
+    }
+    spin_unlock_irqrestore(&disk_lock, lockf);
+    return rc;
+}
+
+u64 bloodos_disk_write(u64 lba, const u8 *in, u64 len) {
+    if (in == 0 || len < 512 || lba > 0x0FFFFFFFULL) return (u64)-1;
+    u64 lockf;
+    spin_lock_irqsave(&disk_lock, &lockf);
+    u64 rc = 0;
+    if (ata_wait(0)) rc = (u64)-1;
+    else {
+        outb(0x1F6, (u8)(0xE0 | ((lba >> 24) & 0x0F)));
+        outb(0x1F2, 1);
+        outb(0x1F3, (u8)(lba & 0xFF));
+        outb(0x1F4, (u8)((lba >> 8) & 0xFF));
+        outb(0x1F5, (u8)((lba >> 16) & 0xFF));
+        outb(0x1F7, 0x30); /* WRITE SECTORS */
+        for (int i = 0; i < 4; i++) (void)inb(0x3F6);
+        if (ata_wait(1)) rc = (u64)-1;
+        else {
+            for (u64 i = 0; i < 256; i++) {
+                u16 w = (u16)in[2 * i] | ((u16)in[2 * i + 1] << 8);
+                outw(0x1F0, w);
+            }
+            for (int i = 0; i < 4; i++) (void)inb(0x3F6);
+            if (ata_wait(0)) rc = (u64)-1;
+            else {
+                outb(0x1F7, 0xE7); /* cache flush */
+                rc = ata_wait(0) ? (u64)-1 : 512;
+            }
+        }
     }
     spin_unlock_irqrestore(&disk_lock, lockf);
     return rc;

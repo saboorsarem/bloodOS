@@ -100,6 +100,10 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **Per-CPU TSS:** one TSS descriptor per CPU (`0x28 + 16*cpu`) with its own
     `rsp0`; the AP loads its own TSS with `ltr`. Prerequisite for running user
     threads on the APs (still BSP-only).
+  - **BOFS write:** `fs write <name> <text>` rewrites an existing BOFS file in place
+    through a polled ATA WRITE SECTORS path (plus cache flush) and updates the size in
+    the superblock; the QEMU test asserts the new content both from `fs read` and in
+    the disk image after shutdown.
   - **BOFS read-only filesystem on ATA PIO:** `fs ls|read <name>|mount` parses a
     superblock + directory table from LBA 1, reads files from their sectors and mounts
     them into the hosted VFS; the QEMU disk image carries two files and the test asserts

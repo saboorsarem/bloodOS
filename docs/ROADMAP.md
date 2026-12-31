@@ -182,8 +182,8 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 - Per-CPU user scheduling (APs have their own run queue, current-task slot and LAPIC
   timer and execute queued jobs; the shell/user threads still run on the BSP),
   per-process byte quotas, kernel-fault recovery.
-- Read-only BOFS volume exists (`fs ls|read|mount`); a writable filesystem and NVMe are
-  still missing.
+- BOFS filesystem exists (`fs ls|read|mount`, in-place `fs write` of existing files);
+  file creation, a block allocator and NVMe are still missing.
 - In-kernel heap backed by real page frames (a 512-byte Blood bump arena exists and
   self-tests, but kernel tables still live in fixed pools).
 - Persistent filesystem and block driver (NVMe/ATA).
