@@ -232,17 +232,6 @@ Le shell du noyau lit des lignes depuis COM1. Exécutez `help` pour la liste com
 
 ## Structure du dépôt
 
-```sh
-cd kernel && blood check && blood lint src/ && cd ..
-bash tools/build-kernel.sh
-bash tools/build-iso.sh
-bash scripts/run-qemu.sh build/kernel/bloodos.iso
-```
-
-## Tests et CI
-
-**Espace utilisateur**
-
 ```text
 assets/                  Theme-aware logo lockups, mark, PNG exports and 1280×640 cover
 boot/
@@ -291,15 +280,26 @@ GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocke
 CHANGELOG.md             Change history
 ```
 
-Le workflow Linux (`.github/workflows/linux.yml`) exécute tout ce qui précède, compile le binaire natif `bloodos` et lance la suite d'intégration sur `ubuntu-latest`.
+## Tests et CI
 
-**Noyau**
+**Espace utilisateur**
 
 ```sh
 blood check
 blood lint src/
 blood test --engine vm --all-reaching
 bash tests/integration.sh ./bloodos
+```
+
+Le workflow Linux (`.github/workflows/linux.yml`) exécute tout ce qui précède, compile le binaire natif `bloodos` et lance la suite d'intégration sur `ubuntu-latest`.
+
+**Noyau**
+
+```sh
+cd kernel && blood check && blood lint src/ && cd ..
+bash tools/build-kernel.sh
+bash tools/build-iso.sh
+bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
 
 Le workflow du noyau (`.github/workflows/kernel.yml`) vérifie et linte le paquet du noyau, compile `kernel.elf` et `bloodos.iso`, puis démarre l'ISO dans QEMU avec `-smp 2`. Le script de démarrage vérifie la sortie anneau 3, le refus de capacité, la récupération des fautes utilisateur, fork/exec, `syscall`/`sysret`, `wait`, la surface FD, le chargement ELF64 avec `argv`/`envp`, l'isolation COW, la visibilité bidirectionnelle du VFS, la récupération des tables de pages (`churn 30`), les deux CPU en ligne avec IPI de TLB shootdown des AP et le chemin final de panic `#UD`.

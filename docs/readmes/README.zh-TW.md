@@ -232,17 +232,6 @@ cpu 1 online 1 ticks 0 idle ... ipis ...
 
 ## 儲存庫結構
 
-```sh
-cd kernel && blood check && blood lint src/ && cd ..
-bash tools/build-kernel.sh
-bash tools/build-iso.sh
-bash scripts/run-qemu.sh build/kernel/bloodos.iso
-```
-
-## 測試與 CI
-
-**使用者態**
-
 ```text
 assets/                  Theme-aware logo lockups, mark, PNG exports and 1280×640 cover
 boot/
@@ -291,15 +280,26 @@ GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocke
 CHANGELOG.md             Change history
 ```
 
-Linux 工作流程（`.github/workflows/linux.yml`）執行上述全部內容，建置原生 `bloodos` 二進位並在 `ubuntu-latest` 上執行整合測試套件。
+## 測試與 CI
 
-**核心**
+**使用者態**
 
 ```sh
 blood check
 blood lint src/
 blood test --engine vm --all-reaching
 bash tests/integration.sh ./bloodos
+```
+
+Linux 工作流程（`.github/workflows/linux.yml`）執行上述全部內容，建置原生 `bloodos` 二進位並在 `ubuntu-latest` 上執行整合測試套件。
+
+**核心**
+
+```sh
+cd kernel && blood check && blood lint src/ && cd ..
+bash tools/build-kernel.sh
+bash tools/build-iso.sh
+bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
 
 核心工作流程（`.github/workflows/kernel.yml`）對核心套件執行 check 與 lint，建置 `kernel.elf` 與 `bloodos.iso`，然後以 `-smp 2` 在 QEMU 中啟動 ISO。開機腳本斷言 ring 3 輸出、能力拒絕、使用者錯誤復原、fork/exec、`syscall`/`sysret`、`wait`、FD 表面、帶 `argv`/`envp` 的 ELF64 載入、COW 隔離、雙向 VFS 可見性、頁表回收（`churn 30`）、雙 CPU 上線及 AP TLB shootdown IPI，以及最終的 `#UD` panic 路徑。

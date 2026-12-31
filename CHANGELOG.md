@@ -20,6 +20,11 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   capabilities, quick start, kernel shell and `run N` demos, CLI reference,
   repository layout, testing/CI, roadmap and limitations. The README header uses
   the theme-aware logo and the cover banner.
+- Added a language selector to `README.md` and 23 localized READMEs under
+  `docs/readmes/` (Español, Português, Deutsch, Français, 简体中文, 繁體中文, 한국어,
+  日本語, العربية, Русский, Italiano, Nederlands, Polski, Čeština, Bahasa Indonesia,
+  Bahasa Melayu, ไทย, हिन्दी, עברית, Tiếng Việt, Türkçe, Magyar, دری), plus X
+  follow badges (`assets/badges/x-follow.svg`, `assets/badges/x-follow-us.svg`).
 
 ### Added
 

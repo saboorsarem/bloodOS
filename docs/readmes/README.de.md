@@ -232,17 +232,6 @@ Die Kernel-Shell liest Zeilen von COM1. `help` zeigt die vollständige Befehlsli
 
 ## Repository-Struktur
 
-```sh
-cd kernel && blood check && blood lint src/ && cd ..
-bash tools/build-kernel.sh
-bash tools/build-iso.sh
-bash scripts/run-qemu.sh build/kernel/bloodos.iso
-```
-
-## Tests und CI
-
-**Userspace**
-
 ```text
 assets/                  Theme-aware logo lockups, mark, PNG exports and 1280×640 cover
 boot/
@@ -291,15 +280,26 @@ GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocke
 CHANGELOG.md             Change history
 ```
 
-Der Linux-Workflow (`.github/workflows/linux.yml`) führt alles oben aus, baut das native `bloodos`-Binary und startet die Integrationssuite auf `ubuntu-latest`.
+## Tests und CI
 
-**Kernel**
+**Userspace**
 
 ```sh
 blood check
 blood lint src/
 blood test --engine vm --all-reaching
 bash tests/integration.sh ./bloodos
+```
+
+Der Linux-Workflow (`.github/workflows/linux.yml`) führt alles oben aus, baut das native `bloodos`-Binary und startet die Integrationssuite auf `ubuntu-latest`.
+
+**Kernel**
+
+```sh
+cd kernel && blood check && blood lint src/ && cd ..
+bash tools/build-kernel.sh
+bash tools/build-iso.sh
+bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
 
 Der Kernel-Workflow (`.github/workflows/kernel.yml`) prüft und lintet das Kernel-Paket, baut `kernel.elf` und `bloodos.iso` und bootet das ISO dann in QEMU mit `-smp 2`. Das Boot-Skript prüft Ring-3-Ausgabe, Capability-Verweigerung, User-Fehlerwiederherstellung, Fork/Exec, `syscall`/`sysret`, `wait`, die FD-Oberfläche, ELF64-Laden mit `argv`/`envp`, COW-Isolation, bidirektionale VFS-Sichtbarkeit, Seitentabellen-Rückgewinnung (`churn 30`), beide CPUs online mit AP-TLB-Shootdown-IPIs und den abschließenden `#UD`-Panic-Pfad.

@@ -232,17 +232,6 @@ El shell del kernel lee líneas de COM1. Ejecute `help` para ver la lista comple
 
 ## Estructura del repositorio
 
-```sh
-cd kernel && blood check && blood lint src/ && cd ..
-bash tools/build-kernel.sh
-bash tools/build-iso.sh
-bash scripts/run-qemu.sh build/kernel/bloodos.iso
-```
-
-## Pruebas y CI
-
-**Espacio de usuario**
-
 ```text
 assets/                  Theme-aware logo lockups, mark, PNG exports and 1280×640 cover
 boot/
@@ -291,15 +280,26 @@ GAP_ANALYSIS.md          Capability gaps in Blood 0.0.28 and what remains blocke
 CHANGELOG.md             Change history
 ```
 
-El flujo de trabajo de Linux (`.github/workflows/linux.yml`) ejecuta todo lo anterior, compila el binario nativo `bloodos` y ejecuta la suite de integración en `ubuntu-latest`.
+## Pruebas y CI
 
-**Kernel**
+**Espacio de usuario**
 
 ```sh
 blood check
 blood lint src/
 blood test --engine vm --all-reaching
 bash tests/integration.sh ./bloodos
+```
+
+El flujo de trabajo de Linux (`.github/workflows/linux.yml`) ejecuta todo lo anterior, compila el binario nativo `bloodos` y ejecuta la suite de integración en `ubuntu-latest`.
+
+**Kernel**
+
+```sh
+cd kernel && blood check && blood lint src/ && cd ..
+bash tools/build-kernel.sh
+bash tools/build-iso.sh
+bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
 
 El flujo de trabajo del kernel (`.github/workflows/kernel.yml`) comprueba y pasa lint al paquete del kernel, compila `kernel.elf` y `bloodos.iso`, y luego arranca el ISO en QEMU con `-smp 2`. El script de arranque verifica la salida en anillo 3, la denegación de capacidades, la recuperación de fallos de usuario, fork/exec, `syscall`/`sysret`, `wait`, la superficie de FD, la carga de ELF64 con `argv`/`envp`, el aislamiento COW, la visibilidad bidireccional del VFS, la recuperación de tablas de páginas (`churn 30`), ambas CPU en línea con IPIs de invalidación de TLB de los AP y la ruta final de pánico `#UD`.
