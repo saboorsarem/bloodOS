@@ -232,6 +232,8 @@ struct thread {
     u64 parent; /* pid of the forking process, 0 for processes started by the shell */
     u64 reaped;
     u64 *upt; /* page table mapping the 2 MiB user region at USER_VA_BASE */
+    u64 owner; /* 0 = BSP scheduler, k = AP index that runs this slot */
+    u64 cpu;   /* CPU that last ran this slot */
     struct fdentry fds[FD_MAX];
 };
 
@@ -560,6 +562,10 @@ static volatile u64 cpu_ipis[MAX_CPUS];
 static volatile u64 cpu_idle[MAX_CPUS];
 static volatile u64 cpu_work[MAX_CPUS];
 static volatile u64 cpu_current[MAX_CPUS]; /* 0 idle slot, 1 worker job running */
+static volatile u64 cpu_user[MAX_CPUS];   /* user slots entered on this CPU */
+static u64 ap_ctx_rsp[MAX_CPUS];          /* saved AP idle context while a user slot runs */
+static volatile u64 ap_rr = 0;
+#define NO_SLOT 0xFFFF
 struct ap_job {
     void (*fn)(u64);
     u64 arg;
@@ -598,6 +604,10 @@ static u32 cpu_apic_ids[MAX_CPUS];
 static u8 ap_stacks[MAX_CPUS][8192] __attribute__((aligned(16)));
 
 static void smp_tlb_shootdown(void);
+u64 bloodos_spawn_user(u64 prog);
+void bloodos_context_switch(u64 *save_rsp, u64 new_rsp);
+static u64 ap_next_slot(u64 cpu);
+static void ap_run_slot(u64 cpu, u64 slot);
 
 static int bytes_eq(const void *a, const char *b, u64 n) {
     const u8 *x = (const u8 *)a;
@@ -693,6 +703,47 @@ void bloodos_irq14_isr(void) {
     outb(0x20, 0x20);          /* master PIC EOI */
 }
 
+static u64 ap_next_slot(u64 cpu) {
+    for (u64 i = 1; i < nthreads; i++) {
+        if (threads[i].owner == cpu && threads[i].state == 0) return i;
+    }
+    return NO_SLOT;
+}
+
+static void ap_run_slot(u64 cpu, u64 slot) {
+    struct thread *t = &threads[slot];
+    t->state = 1;
+    t->cpu = cpu;
+    cpus[cpu].current = slot;
+    cpus[cpu].kstack_top = t->kstack_top;
+    tss[cpu].rsp0 = t->kstack_top;
+    load_cr3(t->cr3);
+    cpu_user[cpu]++;
+    bloodos_context_switch(&ap_ctx_rsp[cpu], t->rsp);
+    load_cr3(kernel_cr3);
+    cpus[cpu].current = NO_SLOT;
+    cpus[cpu].kstack_top = (u64)&ap_stacks[cpu][8192];
+    tss[cpu].rsp0 = cpus[cpu].kstack_top;
+}
+
+u64 bloodos_smp_spawn(u64 prog) {
+    if (smp_cpu_count < 2) return 0;
+    u64 cpu = 1 + (ap_rr++ % (smp_cpu_count - 1));
+    if (cpu >= MAX_CPUS || !cpu_online[cpu]) return 0;
+    __asm__ volatile("cli");
+    u64 id = bloodos_spawn_user(prog);
+    if (id == 0) { __asm__ volatile("sti"); return 0; }
+    __asm__ volatile("cli");
+    for (u64 i = 1; i < nthreads; i++) {
+        if (threads[i].id == id) { threads[i].owner = cpu; break; }
+    }
+    __asm__ volatile("sti");
+    return id;
+}
+
+u64 bloodos_cpu_user(u64 i) { return i < MAX_CPUS ? cpu_user[i] : 0; }
+u64 bloodos_thread_cpu(u64 i) { return i < nthreads ? threads[i].cpu : 0; }
+
 void bloodos_apitimer_isr(void) {
     u64 idx = 0;
     __asm__ volatile("mov %%gs:16, %0" : "=r"(idx));
@@ -713,6 +764,11 @@ void ap_main(u64 idx) {
     wrmsr(0x838, 0x100000); /* initial count */
     __asm__ volatile("sti");
     for (;;) {
+        u64 slot = ap_next_slot(idx);
+        if (slot != NO_SLOT) {
+            ap_run_slot(idx, slot);
+            continue;
+        }
         u64 head = cpu_rq_head[idx];
         u64 tail = cpu_rq_tail[idx];
         if (head != tail) {
@@ -781,8 +837,8 @@ static void smp_init(void) {
     mem_copy((void *)0x8000, ap_trampoline, tramp_len);
     /* kernel GDT copy + 10-byte lgdt pointer used once long mode is on */
     mem_copy((void *)0x8B00, (const void *)&gdt[0], sizeof(gdt));
-    *(volatile u16 *)0x8B40 = (u16)(sizeof(gdt) - 1);
-    *(volatile u64 *)0x8B42 = 0x8B00;
+    *(volatile u16 *)0x8AE0 = (u16)(sizeof(gdt) - 1);
+    *(volatile u64 *)0x8AE2 = 0x8B00;
     /* temporary 32-bit GDT: 0x08 code32, 0x10 data, 0x18 code64 */
     *(volatile u64 *)0x8C00 = 0;
     *(volatile u64 *)0x8C08 = 0x00CF9A000000FFFFULL;
@@ -1148,16 +1204,41 @@ void bloodos_thread_entry(u64 idx) {
 }
 
 static void sched_pick(void) {
+    u64 cpu = cpu_index();
+    if (cpu != 0) {
+        u64 prev = current_thread;
+        u64 cand = NO_SLOT;
+        for (u64 i = 1; i < nthreads; i++) {
+            if (threads[i].owner == cpu && threads[i].state == 0) { cand = i; break; }
+        }
+        if (threads[prev].state == 1) threads[prev].state = 0;
+        if (cand == NO_SLOT) {
+            cpus[cpu].current = NO_SLOT;
+            cpus[cpu].kstack_top = (u64)&ap_stacks[cpu][8192];
+            tss[cpu].rsp0 = cpus[cpu].kstack_top;
+            bloodos_context_switch(&threads[prev].rsp, ap_ctx_rsp[cpu]);
+        } else {
+            threads[cand].state = 1;
+            threads[cand].cpu = cpu;
+            cpus[cpu].current = cand;
+            cpus[cpu].kstack_top = threads[cand].kstack_top;
+            tss[cpu].rsp0 = threads[cand].kstack_top;
+            load_cr3(threads[cand].cr3);
+            bloodos_context_switch(&threads[prev].rsp, threads[cand].rsp);
+        }
+        return;
+    }
     u64 n = nthreads;
     u64 prev = current_thread;
     u64 cand = prev;
     for (u64 step = 1; step <= n; step++) {
         u64 i = (prev + step) % n;
-        if (threads[i].state != 2) { cand = i; break; }
+        if (threads[i].state != 2 && threads[i].owner == 0) { cand = i; break; }
     }
     if (cand == prev) return;
     if (threads[prev].state == 1) threads[prev].state = 0;
     threads[cand].state = 1;
+    threads[cand].cpu = 0;
     current_thread = cand;
     cpus[cpu_index()].kstack_top = threads[cand].kstack_top;
     if (threads[cand].kind == 1) {

@@ -30,6 +30,8 @@ extern service Console {
     fn cpu_idle(i: u64) -> u64 = "bloodos_cpu_idle"
     fn cpu_work(i: u64) -> u64 = "bloodos_cpu_work"
     fn smp_work(n: u64) -> u64 = "bloodos_smp_work"
+    fn smp_spawn(prog: u64) -> u64 = "bloodos_smp_spawn"
+    fn cpu_user(i: u64) -> u64 = "bloodos_cpu_user"
     fn disk_read(lba: u64, out: [u8]) -> u64 = "bloodos_disk_read"
     fn disk_write(lba: u64, data: [u8]) -> u64 = "bloodos_disk_write"
     fn wait_pid(pid: u64) -> u64 = "bloodos_wait_pid"
@@ -867,6 +869,8 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
             out_u64(Console.cpu_work(i))
             out(" ipis ")
             out_u64(Console.cpu_ipis(i))
+            out(" user ")
+            out_u64(Console.cpu_user(i))
             out("\n")
             i += 1
         }
@@ -879,6 +883,25 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
             out("work: queued ")
             out_u64(q)
             out(" job(s) on APs\n")
+        }
+    } else if same_token(line, t0, "runap") {
+        let prog = parse_u64(token_buff(line, len, 1))
+        if prog == 999999 || prog > 13 {
+            out("usage: runap <0..13>\n")
+        } else {
+            let pid = Console.smp_spawn(prog)
+            if pid == 0 {
+                out("runap: no AP online or no free slot\n")
+            } else {
+                out("runap: spawned user pid ")
+                out_u64(pid)
+                out(" on an AP\n")
+                if Console.wait_pid(pid) == 1 {
+                    out("runap: pid done\n")
+                } else {
+                    out("runap: wait timeout\n")
+                }
+            }
         }
     } else if same_token(line, t0, "disk") {
         disk_command(line, len)

@@ -189,11 +189,14 @@ panic → #UD → bloodos_exception_handler → vector/error/RIP on serial → e
   scheduler is still one run queue on the BSP — per-CPU run queues are the next SMP
   step — and `cpus` shows the per-CPU online state, timer ticks, AP idle loops and IPIs.
   Each CPU gets its own TSS descriptor (`GDT_TSS_BASE + 2*cpu`, selector
-  `0x28 + 16*cpu`) with its own `rsp0`, and the AP loads its TSS with `ltr` in
-  `ap_main`. The "current thread" is per-CPU too: `cpus[cpu].current` is reached
-  through `gs:16` (`cpu_index()`), swapped in on every kernel entry, and the GS base is
-  installed before the first timer IRQ. The BSP scheduler still hands user threads only
-  to the BSP; the cross-CPU hand-off is the remaining SMP step.
+  `0x28 + 16*cpu`) with its own `rsp0`; the kernel GDT copy handed to the AP is 168
+  bytes and its `lgdt` pointer lives at 0x8AE0 (putting it at 0x8B40 clobbered the TSS
+  descriptors). The AP loads its own TSS with `ltr` in `ap_main`, and
+  `current_thread` is per-CPU via `gs:16`. `runap N` gives a user slot to an AP
+  (`thread.owner = cpu`): the AP's loop calls `ap_run_slot`, sets its TSS `rsp0` and
+  the process CR3, switches into the slot's prebuilt ring-3 frame and, on exit or
+  yield, `sched_pick` switches back to the AP's idle context; `cpus` reports per-CPU
+  `user N` entries.
 - **Polled ATA PIO + per-CPU run queues.** `disk [lba]` reads one 512-byte sector from
   the primary IDE channel (LBA28 READ SECTORS, polled, IRQ14 acknowledged and ignored),
   publishes the text as `disk0` in the hosted VFS and prints it. `work N` enqueues N

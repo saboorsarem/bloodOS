@@ -74,7 +74,7 @@ lm64:
     mov %ax, %ss
     mov %ax, %fs
     mov %ax, %gs
-    lgdt 0x8B40                 /* kernel GDT is now in force */
+    lgdt 0x8AE0                 /* kernel GDT is now in force */
     lea lm64k(%rip), %rax
     push $0x08
     push %rax

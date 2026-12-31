@@ -179,9 +179,9 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 **Not yet delivered (still BLOCKED / static):**
 - Dynamic ELF (PT_INTERP, relocations, ASLR); directory/persistent filesystem model.
 - Per-process address spaces, capability/quota enforcement.
-- Per-CPU user scheduling (APs have their own run queue, current-task slot and LAPIC
-  timer and execute queued jobs; the shell/user threads still run on the BSP),
-  per-process byte quotas, kernel-fault recovery.
+- Per-CPU load balancing and migration (a user slot can already be handed to an AP
+  with `runap N`; kernel threads and the shell stay on the BSP), per-process byte
+  quotas, kernel-fault recovery.
 - BOFS filesystem exists (`fs ls|read|mount`, in-place `fs write` of existing files);
   file creation, a block allocator and NVMe are still missing.
 - In-kernel heap backed by real page frames (a 512-byte Blood bump arena exists and

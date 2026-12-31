@@ -105,6 +105,7 @@ send() {
   sleep 1
   send 'churn 30'
   send 'work 8'
+  send 'runap 0'
   send 'cpus'
   send 'run 2'
   send 'run 2'
@@ -265,11 +266,11 @@ need "vfs: quota 18 bytes (18 used)"
 need "CPUs online: 0x0000000000000002"
 need "cpu 0 online 1"
 need "cpu 1 online 1"
-if ! grep -Eq '^cpu 1 online 1 ticks [1-9][0-9]* idle [1-9][0-9]* work [1-9][0-9]* ipis [1-9][0-9]*' "$LOG"; then
+if ! grep -Eq '^cpu 1 online 1 ticks [1-9][0-9]* idle [1-9][0-9]* work [1-9][0-9]* ipis [1-9][0-9]* user [1-9][0-9]*' "$LOG"; then
   echo "FAIL: AP did not run or did not work" >&2
   exit 1
 fi
-if ! grep -Eq '^cpu 0 online 1 ticks [1-9][0-9]* idle 0 work 0 ipis 0$' "$LOG"; then
+if ! grep -Eq '^cpu 0 online 1 ticks [1-9][0-9]* idle 0 work 0 ipis 0 user 0$' "$LOG"; then
   echo "FAIL: BSP cpu line changed" >&2
   exit 1
 fi
@@ -296,6 +297,11 @@ fi
 
 # per-CPU run queues: jobs queued on the AP are executed and counted there
 need "work: queued 8 job(s) on APs"
+
+# AP user scheduling: the BSP hands a user slot to an AP, the AP switches into it
+# with its own TSS rsp0 and the process CR3, the program runs and exits there
+need "runap: spawned user pid"
+need "runap: pid done"
 
 # in-kernel Blood heap: bump allocator over a fixed arena, self-tested
 need "heap: bump arena 512 bytes, 3 allocations, 48 bytes in use; offsets 0 16 40"

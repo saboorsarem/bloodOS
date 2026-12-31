@@ -93,6 +93,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   - **In-kernel Blood heap:** a bump allocator over a 512-byte static arena
     (`heap` shell command) with alloc/store/load self-test and an oversized-request
     rejection; kernel tables still use fixed pools.
+  - **AP user scheduling:** `runap N` hands a user process slot to an AP: the BSP
+    claims the slot (`thread.owner`), the AP's loop switches into it with the AP's own
+    TSS `rsp0` and the process CR3, the program runs in ring 3 and syscalls/exit on that
+    CPU, and the AP returns to its idle context. Root cause of the earlier ring-3 #GP:
+    the AP's `lgdt` pointer at 0x8B40 overlapped the 168-byte kernel GDT copy and
+    corrupted the per-CPU TSS descriptors; the pointer now lives at 0x8AE0.
   - **Per-CPU current thread:** `current_thread` is no longer a global — it resolves to
     `cpus[cpu].current` through `gs:16`, and the GS base is installed before the first
     timer IRQ so the timer/syscall/exception paths are per-CPU. `sched_pick` uses the

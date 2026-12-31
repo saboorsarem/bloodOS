@@ -199,7 +199,7 @@ What is still BLOCKED and what Blood would need:
 | Freestanding target (no libc, no runtime) | Missing — boundary shim | every kernel without the shim |
 | Inline assembly / privileged intrinsics | Missing — traps, GDT/TSS, CR3, MSRs, swapgs, page tables in the boundary | kernel/scheduler code written wholly in Blood |
 | No-allocation runtime mode | Missing — fixed pools | kernel objects must come from static pools |
-| SMP | Partial — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs, TLB shootdown, a per-CPU LAPIC timer (vector 0x82) and a per-CPU run queue/current slot (`work N` jobs run on the APs) work; `current_thread` is per-CPU (`gs` → `cpus[cpu].current`) and each CPU has its own TSS with its own `rsp0`. A user slot can be handed to an AP — the AP switches into it and enters ring 3 — but the first `int 0x80` return on the AP takes a `#GP` at the user RIP, so AP user scheduling is not enabled (the attempt was reverted and is documented) | running user work on every core |
+| SMP | Working (kernel jobs + single user slots on APs) — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs, TLB shootdown, per-CPU LAPIC timer (0x82), per-CPU run queue/current slot, per-CPU TSS with its own `rsp0`, per-CPU `current_thread` via `gs`, and `runap N` hands a user slot to an AP which switches into it with its own TSS `rsp0` and the process CR3, runs the program in ring 3 and switches back on exit. The BSP still owns kernel threads and the shell; there is no load balancing or migration | full multi-core user scheduling with balancing |
 | Dynamic ELF (`PT_INTERP`, relocations, ASLR) | Blocked — static ET_EXEC only, loaded at its linked `0x40000000` | libc-linked/distro binaries |
 | Kernel-fault recovery | Blocked — kernel-mode faults still panic and halt; only user faults and COW resolution resume | recovering from kernel faults |
 | Quotas / accounting | Basic — capability masks, fixed slot/region/FD pools and a byte quota on the shell VFS (`vfs quota <bytes>`); no per-process byte accounting | resource limits per process |
@@ -207,8 +207,8 @@ What is still BLOCKED and what Blood would need:
 | Persistent storage | Partial — polled ATA PIO plus a `BOFS` volume (superblock at LBA 1, 24-byte directory entries, files at their LBA) that `fs ls|read|mount` exposes and mounts into the hosted VFS; `fs write` rewrites an existing file in place and updates its superblock size, and the bytes persist in the disk image. No file creation, no allocator, no NVMe | NVMe/ATA drivers, full writable filesystem |
 | In-kernel Blood heap | Partial — a Blood bump allocator over a 512-byte static arena (the `heap` shell self-test) works; kernel objects still come from fixed pools because Blood cannot allocate from a raw pointer | dynamic kernel allocations |
 
-**Next:** a per-CPU run queue fed by a LAPIC timer per AP (the APs currently idle after
-bring-up); dynamic ELF needs a relocator and more than one region.
+**Next:** dynamic ELF needs a relocator and more than one region; user-process load
+balancing and migration across CPUs.
 
 ## Not started — bootloader, drivers, installer (design notes)
 
