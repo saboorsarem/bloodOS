@@ -233,7 +233,7 @@ O shell do kernel lê linhas da COM1. Execute `help` para a lista completa de co
 ## Estrutura do repositório
 
 ```text
-assets/                  Theme-aware logo lockups, mark, PNG exports and 1280×640 cover
+assets/                  Theme-aware logo lockups, icon set (SVG/PNG/favicon), PNG exports and 1280×640 cover
 boot/
   boot.S                 Multiboot header, 32→64-bit trampoline, exception/timer/syscall stubs, context switch
   ap_trampoline.S        Application-processor startup trampoline (real → 32-bit → 64-bit)

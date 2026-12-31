@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
   <title id="title">bloodOS — a phased x86-64 operating-system project in Blood</title>
-  <desc id="desc">bloodOS cover: a sculpted blood-red droplet with a power symbol, a bootable x86-64 kernel, ring 3, COW fork, ELF64 loader and SMP bring-up.</desc>
+  <desc id="desc">bloodOS cover: the new rounded dark tile with a crimson droplet and white power symbol, a bootable x86-64 kernel, ring 3, COW fork, ELF64 loader and SMP bring-up.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#07070c"/>
@@ -31,21 +31,6 @@
       <stop offset="0.45" stop-color="#2c2233" stop-opacity="0.7"/>
       <stop offset="1" stop-color="#3a1a26" stop-opacity="0.8"/>
     </linearGradient>
-    <linearGradient id="drop" x1="0.2" y1="0.05" x2="0.82" y2="0.95">
-      <stop offset="0" stop-color="#ff9aa2"/>
-      <stop offset="0.28" stop-color="#ff5266"/>
-      <stop offset="0.62" stop-color="#e11d3a"/>
-      <stop offset="1" stop-color="#7a0a1b"/>
-    </linearGradient>
-    <radialGradient id="dropSheen" cx="0.34" cy="0.24" r="0.62">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
-      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.05"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#ffd9de"/>
-    </linearGradient>
     <linearGradient id="osGrad" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ff7a85"/>
       <stop offset="1" stop-color="#d81b36"/>
@@ -59,13 +44,6 @@
     </pattern>
     <filter id="dropGlow" x="-45%" y="-45%" width="190%" height="190%">
       <feGaussianBlur stdDeviation="12" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    <filter id="coreGlow" x="-80%" y="-80%" width="260%" height="260%">
-      <feGaussianBlur stdDeviation="3" result="blur"/>
       <feMerge>
         <feMergeNode in="blur"/>
         <feMergeNode in="SourceGraphic"/>
@@ -108,15 +86,15 @@
     <rect x="4" y="4" width="248" height="248" rx="60" fill="url(#plateGlow)"/>
     <rect x="5" y="5" width="246" height="246" rx="59" fill="none" stroke="url(#rim)" stroke-width="2"/>
     <rect x="18" y="18" width="220" height="220" rx="46" fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="1.5"/>
+  <g transform="translate(4 4) scale(0.96875)">
     <g filter="url(#dropGlow)">
-      <path d="M128 34 C150 68 190 104 190 146 C190 181 162 208 128 208 C94 208 66 181 66 146 C66 104 106 68 128 34 Z" fill="url(#drop)"/>
+      <path d="M128 28C146 60 204 104 204 156C204 198 170 232 128 232C86 232 52 198 52 156C52 104 110 60 128 28Z" fill="#e11d3a"/>
     </g>
-    <path d="M128 34 C150 68 190 104 190 146 C190 181 162 208 128 208 C94 208 66 181 66 146 C66 104 106 68 128 34 Z" fill="url(#dropSheen)"/>
-    <path d="M96 120 C104 96 118 74 130 54 C124 80 114 102 108 128 C104 136 94 130 96 120 Z" fill="#ffffff" fill-opacity="0.22"/>
-    <g filter="url(#coreGlow)" fill="none" stroke="url(#core)" stroke-width="6.5" stroke-linecap="round">
-      <path d="M140.6 134 A22 22 0 1 1 115.4 134"/>
-      <path d="M128 122 V148"/>
+    <g fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round">
+      <path d="M149.85 137.95A34 34 0 1 1 106.15 137.95"/>
+      <path d="M128 112V160"/>
     </g>
+  </g>
   </g>
 
   <!-- Wordmark -->

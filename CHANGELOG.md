@@ -20,6 +20,11 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   capabilities, quick start, kernel shell and `run N` demos, CLI reference,
   repository layout, testing/CI, roadmap and limitations. The README header uses
   the theme-aware logo and the cover banner.
+- Refreshed the brand assets with the new bloodOS icon (rounded obsidian tile,
+  crimson droplet, white power symbol): updated `assets/logo.svg`,
+  `assets/logo-dark.svg`, `assets/logo-light.svg`, their PNG exports and the
+  1280×640 `assets/cover.svg` / `cover.png`, and imported the icon pack
+  (SVG, PNG sizes, maskable, mono, favicon, preview) under `assets/icon/`.
 - Added a language selector to `README.md` and 23 localized READMEs under
   `docs/readmes/` (Español, Português, Deutsch, Français, 简体中文, 繁體中文, 한국어,
   日本語, العربية, Русский, Italiano, Nederlands, Polski, Čeština, Bahasa Indonesia,

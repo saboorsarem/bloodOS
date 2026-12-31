@@ -233,7 +233,7 @@ De kernel-shell leest regels van COM1. Voer `help` uit voor de volledige command
 ## Repository-indeling
 
 ```text
-assets/                  Theme-aware logo lockups, mark, PNG exports and 1280×640 cover
+assets/                  Theme-aware logo lockups, icon set (SVG/PNG/favicon), PNG exports and 1280×640 cover
 boot/
   boot.S                 Multiboot header, 32→64-bit trampoline, exception/timer/syscall stubs, context switch
   ap_trampoline.S        Application-processor startup trampoline (real → 32-bit → 64-bit)
