@@ -42,7 +42,12 @@ send() {
 
 set +e
 (
-  sleep 5
+  # wait for the shell prompt in the serial log before typing anything
+  for _ in $(seq 1 80); do
+    if grep -aq "bloodOS>" "$LOG" 2>/dev/null; then break; fi
+    sleep 0.5
+  done
+  sleep 1
   send 'fs ls'
   send 'fs read nvme-motd.txt'
   send 'fs write nvme-motd.txt written over NVMe'
@@ -58,7 +63,7 @@ set -e
 need() {
   if ! grep -aqF -- "$1" "$LOG"; then
     echo "FAIL: NVMe log missing expected text: $1" >&2
-    grep -a "nvme\]\|fs:" "$LOG" >&2 || true
+    tail -25 "$LOG" >&2 || true
     exit 1
   fi
 }
