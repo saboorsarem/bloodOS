@@ -54,7 +54,7 @@ grep -q '^bloodOS 0\.1\.0 (phase-1-dev)$' "$OUT/info.txt" || fail "info is missi
 grep -q '^stage ' "$OUT/info.txt" || fail "info is missing the stage line"
 grep -q 'not a bootable kernel' "$OUT/info.txt" || fail "info must state that this is not a kernel"
 grep -q '^kernel        none' "$OUT/info.txt" || fail "info must state that no kernel is present"
-grep -q '^toolchain     Blood 0\.0\.28$' "$OUT/info.txt" || fail "info is missing the toolchain line"
+grep -q '^toolchain     Blood 0\.0\.29$' "$OUT/info.txt" || fail "info is missing the toolchain line"
 grep -q '^cwd ' "$OUT/info.txt" || fail "info is missing the cwd line"
 pass "info keeps the claim honest"
 
