@@ -593,7 +593,439 @@ void bloodos_keyboard_isr(void) {
 
 u64 bloodos_kbd_keys(void) { return kbd_keys; }
 
+/* --- xHCI USB HID keyboard (polled) --------------------------------------- */
+/* Finds the xHCI controller on PCI, brings it up with one command ring, one
+ * event ring and a device context array, enumerates the first keyboard in
+ * boot protocol and decodes its 8-byte reports into the same key ring the PS/2
+ * driver feeds. Nothing here is interrupt driven: bloodos_serial_getc() polls. */
+
+static volatile u8 *xhci_cap = 0;
+static volatile u8 *xhci_op = 0;
+static volatile u8 *xhci_rt = 0;
+static u32 xhci_dboff = 0;
+static u32 xhci_slot = 0;
+static u32 xhci_port = 0;
+static u32 xhci_speed = 0;
+static u32 xhci_kbd_dci = 0;
+static int xhci_kbd_online = 0;
+static u32 xhci_cmd_cycle = 1, xhci_cmd_idx = 0;
+static u32 xhci_evt_cycle = 1, xhci_evt_idx = 0;
+static u32 xhci_ep0_cycle = 1, xhci_ep0_idx = 0;
+static u32 xhci_kbd_cycle = 1;
+static u8 xhci_kbd_prev[6];
+static u32 xhci_last_dw3 = 0;
+static u32 xhci_cs = 32;   /* context size: 32 or 64 bytes (HCCPARAMS1.CSZ) */
+
+static u8 xhci_cmd_ring[4096] __attribute__((aligned(4096)));
+static u8 xhci_evt_ring[4096] __attribute__((aligned(4096)));
+static u8 xhci_erst[64] __attribute__((aligned(64)));
+static u8 xhci_dcbaa[4096] __attribute__((aligned(4096)));
+static u8 xhci_dev_ctx[1024] __attribute__((aligned(64)));
+static u8 xhci_in_ctx[1024] __attribute__((aligned(64)));
+static u8 xhci_ep0_ring[4096] __attribute__((aligned(4096)));
+static u8 xhci_kbd_ring[4096] __attribute__((aligned(4096)));
+static u8 xhci_buf[4096] __attribute__((aligned(64)));
+static u8 xhci_kbd_buf[64] __attribute__((aligned(64)));
+
+#define XR32(base, off) (*(volatile u32 *)((u8 *)(base) + (off)))
+#define XW32(base, off, v) (*(volatile u32 *)((u8 *)(base) + (off)) = (v))
+#define XW64(base, off, v) (*(volatile u64 *)((u8 *)(base) + (off)) = (v))
+
+static void xhci_zbuf(u8 *p, u32 n) { for (u32 i = 0; i < n; i++) p[i] = 0; }
+
+/* HID boot-protocol usage -> ASCII, unshifted and shifted */
+static char hid_char(u8 usage, int shift) {
+    if (usage >= 0x04 && usage <= 0x1D) {
+        char c = (char)('a' + (usage - 0x04));
+        return shift ? (char)(c - 32) : c;
+    }
+    static const char plain[] = "1234567890";
+    static const char shifted[] = "!@#$%^&*()";
+    if (usage >= 0x1E && usage <= 0x27) return shift ? shifted[usage - 0x1E] : plain[usage - 0x1E];
+    if (usage == 0x28) return '\n';
+    if (usage == 0x29) return 27;
+    if (usage == 0x2A) return '\b';
+    if (usage == 0x2B) return '\t';
+    if (usage == 0x2C) return ' ';
+    switch (usage) {
+        case 0x2D: return shift ? '_' : '-';
+        case 0x2E: return shift ? '+' : '=';
+        case 0x2F: return shift ? '{' : '[';
+        case 0x30: return shift ? '}' : ']';
+        case 0x31: return shift ? '|' : '\\';
+        case 0x32: return shift ? '~' : '#';
+        case 0x33: return shift ? ':' : ';';
+        case 0x34: return shift ? '"' : 39;
+        case 0x35: return shift ? '~' : 96;
+        case 0x36: return shift ? '<' : ',';
+        case 0x37: return shift ? '>' : '.';
+        case 0x38: return shift ? '?' : '/';
+    }
+    return 0;
+}
+
+static int xhci_kbd_reports = 0;
+
+static void xhci_kbd_decode(void) {
+    int shift = (xhci_kbd_buf[0] & 0x22) != 0;
+    if (xhci_kbd_reports == 0) {
+        bloodos_serial_puts("[usb] HID report received\n");
+    }
+    xhci_kbd_reports++;
+    for (u32 i = 0; i < 6; i++) {
+        u8 usage = xhci_kbd_buf[2 + i];
+        if (usage == 0) continue;
+        int seen = 0;
+        for (u32 j = 0; j < 6; j++) {
+            if (xhci_kbd_prev[j] == usage) seen = 1;
+        }
+        if (!seen) {
+            char ch = hid_char(usage, shift);
+            if (ch != 0) kbd_push(ch);
+            kbd_keys++;
+        }
+    }
+    for (u32 i = 0; i < 6; i++) xhci_kbd_prev[i] = xhci_kbd_buf[2 + i];
+}
+
+/* Event ring: returns the next event, advancing the dequeue pointer. */
+static int xhci_event(u32 *type, u32 *dw0, u32 *dw2, u32 *dw3) {
+    for (u32 spins = 0; spins < 400000u; spins++) {
+        volatile u32 *e = (volatile u32 *)(xhci_evt_ring + xhci_evt_idx * 16);
+        u32 d3 = e[3];
+        if ((d3 & 1u) == xhci_evt_cycle) {
+            *type = (d3 >> 10) & 0x3Fu;
+            *dw0 = e[0];
+            *dw2 = e[2];
+            *dw3 = d3;
+            xhci_evt_idx++;
+            if (xhci_evt_idx >= 256) { xhci_evt_idx = 0; xhci_evt_cycle ^= 1; }
+            XW64(xhci_rt, 0x20 + 0x18, (u64)(xhci_evt_ring + xhci_evt_idx * 16) | 8ull);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void xhci_kbd_arm(void);
+
+/* Wait for one event of the wanted type, servicing keyboard transfers that
+ * show up in the meantime. */
+static int xhci_event_wait(u32 want, u32 *dw0, u32 *dw2, u32 *dw3) {
+    for (u32 tries = 0; tries < 32; tries++) {
+        u32 ty = 0, d0 = 0, d2 = 0, d3 = 0;
+        if (!xhci_event(&ty, &d0, &d2, &d3)) return 0;
+        if (ty == want) {
+            *dw0 = d0;
+            *dw2 = d2;
+            *dw3 = d3;
+            return 1;
+        }
+        if (ty == 32 && xhci_kbd_online && ((d3 >> 16) & 0x1F) == xhci_kbd_dci) {
+            xhci_kbd_decode();
+            xhci_kbd_arm();
+        }
+    }
+    return 0;
+}
+
+static int xhci_cmd(u32 d0, u32 d1, u32 d2, u32 type, u32 slot, u32 *completion) {
+    volatile u32 *t = (volatile u32 *)(xhci_cmd_ring + xhci_cmd_idx * 16);
+    t[0] = d0;
+    t[1] = d1;
+    t[2] = d2;
+    t[3] = (type << 10) | ((slot & 0xFFu) << 24) | xhci_cmd_cycle;
+    __sync_synchronize();
+    xhci_cmd_idx++;
+    if (xhci_cmd_idx >= 256) { xhci_cmd_idx = 0; xhci_cmd_cycle ^= 1; }
+    XW32(xhci_cap, xhci_dboff, 0);
+    u32 dw0 = 0, dw2 = 0, dw3 = 0;
+    if (!xhci_event_wait(33u, &dw0, &dw2, &dw3)) return 0;
+    if (completion) *completion = (dw2 >> 24) & 0xFFu;
+    xhci_last_dw3 = dw3;
+    return 1;
+}
+
+static u32 xhci_kbd_idx = 0;
+
+static void xhci_kbd_arm(void) {
+    volatile u32 *t = (volatile u32 *)(xhci_kbd_ring + xhci_kbd_idx * 16);
+    t[0] = (u32)((u64)xhci_kbd_buf & 0xFFFFFFFFull);
+    t[1] = (u32)((u64)xhci_kbd_buf >> 32);
+    t[2] = 8;
+    t[3] = (1u << 10) | (1u << 5) | xhci_kbd_cycle;
+    __sync_synchronize();
+    XW32(xhci_cap, xhci_dboff + 4 * xhci_slot, xhci_kbd_dci);
+    xhci_kbd_idx++;
+    if (xhci_kbd_idx >= 254u) {
+        volatile u32 *l = (volatile u32 *)(xhci_kbd_ring + 254 * 16);
+        l[0] = (u32)((u64)xhci_kbd_ring & 0xFFFFFFFFull);
+        l[1] = (u32)((u64)xhci_kbd_ring >> 32);
+        l[2] = 0;
+        l[3] = (6u << 10) | (1u << 1) | xhci_kbd_cycle;   /* Link TRB, toggle cycle */
+        xhci_kbd_idx = 0;
+        xhci_kbd_cycle ^= 1;
+    }
+}
+
+static void xhci_ep0_push(u32 d0, u32 d1, u32 d2, u32 dw3) {
+    volatile u32 *t = (volatile u32 *)(xhci_ep0_ring + xhci_ep0_idx * 16);
+    t[0] = d0;
+    t[1] = d1;
+    t[2] = d2;
+    t[3] = dw3 | xhci_ep0_cycle;
+    xhci_ep0_idx++;
+    if (xhci_ep0_idx >= 256) { xhci_ep0_idx = 0; xhci_ep0_cycle ^= 1; }
+}
+
+static int xhci_control(u8 reqtype, u8 req, u16 val, u16 idx, u16 len, void *buf, int dir_in) {
+    u32 w0 = (u32)reqtype | ((u32)req << 8) | ((u32)val << 16);
+    u32 w1 = (u32)idx | ((u32)len << 16);
+    u32 trt = (len == 0) ? 0u : (dir_in ? 2u : 3u);
+    xhci_ep0_push(w0, w1, 8, (2u << 10) | (trt << 16) | (1u << 6));
+    if (len != 0) {
+        xhci_ep0_push((u32)((u64)buf & 0xFFFFFFFFull), (u32)((u64)buf >> 32), len,
+                      (3u << 10) | (dir_in ? (1u << 16) : 0u));
+    }
+    u32 status_dir = (len == 0 || !dir_in) ? (1u << 16) : 0u;
+    xhci_ep0_push(0, 0, 0, (4u << 10) | status_dir | (1u << 5));
+    __sync_synchronize();
+    XW32(xhci_cap, xhci_dboff + 4 * xhci_slot, 1u);
+    for (u32 tries = 0; tries < 4; tries++) {
+        u32 dw0 = 0, dw2 = 0, dw3 = 0;
+        if (!xhci_event_wait(32u, &dw0, &dw2, &dw3)) return 0;
+        u32 code = (dw2 >> 24) & 0xFFu;
+        if (code == 1u || code == 13u) return 1;
+    }
+    return 0;
+}
+
+static int xhci_address_device(void) {
+    xhci_zbuf(xhci_in_ctx, 1024);
+    XW32(xhci_in_ctx, 4, 3u);
+    volatile u32 *slot = (volatile u32 *)(xhci_in_ctx + xhci_cs);
+    slot[0] = (xhci_speed << 20) | (1u << 27);
+    slot[1] = xhci_port << 16;
+    volatile u32 *ep0 = (volatile u32 *)(xhci_in_ctx + xhci_cs * 2);
+    u32 mps0 = (xhci_speed == 3u) ? 64u : 8u;   /* high speed defaults to 64 */
+    ep0[1] = (3u << 1) | (4u << 3) | (mps0 << 16);
+    ep0[2] = (u32)((u64)xhci_ep0_ring | 1ull);
+    ep0[3] = (u32)((u64)xhci_ep0_ring >> 32);
+    ep0[4] = 8;
+    return xhci_cmd((u32)((u64)xhci_in_ctx & 0xFFFFFFFFull), (u32)((u64)xhci_in_ctx >> 32), 0, 11u, xhci_slot, 0);
+}
+
+static int xhci_update_ep0(u32 mps) {
+    xhci_zbuf(xhci_in_ctx, 1024);
+    XW32(xhci_in_ctx, 4, 3u);
+    volatile u32 *slot = (volatile u32 *)(xhci_in_ctx + xhci_cs);
+    slot[0] = (xhci_speed << 20) | (1u << 27);
+    slot[1] = xhci_port << 16;
+    volatile u32 *ep0 = (volatile u32 *)(xhci_in_ctx + xhci_cs * 2);
+    ep0[1] = (3u << 1) | (4u << 3) | (mps << 16);
+    ep0[2] = (u32)((u64)xhci_ep0_ring | 1ull);
+    ep0[3] = (u32)((u64)xhci_ep0_ring >> 32);
+    ep0[4] = 8;
+    return xhci_cmd((u32)((u64)xhci_in_ctx & 0xFFFFFFFFull), (u32)((u64)xhci_in_ctx >> 32), 0, 13u, xhci_slot, 0);
+}
+
+
+static int xhci_event_poll(u32 *type, u32 *dw0, u32 *dw2, u32 *dw3) {
+    volatile u32 *e = (volatile u32 *)(xhci_evt_ring + xhci_evt_idx * 16);
+    u32 d3 = e[3];
+    if ((d3 & 1u) != xhci_evt_cycle) return 0;
+    *type = (d3 >> 10) & 0x3Fu;
+    *dw0 = e[0];
+    *dw2 = e[2];
+    *dw3 = d3;
+    xhci_evt_idx++;
+    if (xhci_evt_idx >= 256) { xhci_evt_idx = 0; xhci_evt_cycle ^= 1; }
+    XW64(xhci_rt, 0x20 + 0x18, (u64)(xhci_evt_ring + xhci_evt_idx * 16) | 8ull);
+    return 1;
+}
+
+static void xhci_kbd_poll(void) {
+    if (!xhci_kbd_online) return;
+    u32 ty = 0, d0 = 0, d2 = 0, d3 = 0;
+    while (xhci_event_poll(&ty, &d0, &d2, &d3)) {
+        if (ty == 32 && ((d3 >> 16) & 0x1Fu) == xhci_kbd_dci) {
+            xhci_kbd_decode();
+            xhci_kbd_arm();
+        }
+    }
+}
+
+static int xhci_controller_init(u32 *max_ports) {
+    u32 caplen = (u32)xhci_cap[0];
+    u32 hcsp1 = XR32(xhci_cap, 4);
+    u32 slots = hcsp1 & 0xFFu;
+    u32 ports = (hcsp1 >> 24) & 0xFFu;
+    /* Contexts stay 32 bytes: QEMU models the input/output context with 32-byte
+     * strides even when HCCPARAMS1.CSZ says 64 (and CSZ=0 devices agree). */
+    xhci_cs = 32u;
+    xhci_dboff = XR32(xhci_cap, 0x14);
+    u32 rtoff = XR32(xhci_cap, 0x18);
+    xhci_op = xhci_cap + caplen;
+    xhci_rt = xhci_cap + rtoff;
+
+    XW32(xhci_op, 0x00, XR32(xhci_op, 0x00) & ~1u);      /* stop */
+    for (u32 i = 0; i < 200000u; i++) {
+        if ((XR32(xhci_op, 0x04) & 1u) != 0) break;
+    }
+    if ((XR32(xhci_op, 0x04) & 1u) == 0) return 0;
+    XW32(xhci_op, 0x00, XR32(xhci_op, 0x00) | 2u);       /* reset */
+    for (u32 i = 0; i < 2000000u; i++) {
+        if ((XR32(xhci_op, 0x00) & 2u) == 0) break;
+    }
+    for (u32 i = 0; i < 2000000u; i++) {
+        if ((XR32(xhci_op, 0x04) & 0x800u) == 0) break;
+    }
+    xhci_zbuf(xhci_cmd_ring, 4096);
+    xhci_zbuf(xhci_evt_ring, 4096);
+    xhci_zbuf(xhci_dcbaa, 4096);
+    xhci_zbuf(xhci_erst, 64);
+    *(volatile u64 *)(xhci_erst + 0) = (u64)xhci_evt_ring;
+    *(volatile u32 *)(xhci_erst + 8) = 256;
+    XW32(xhci_op, 0x38, slots < 4u ? slots : 4u);        /* CONFIG.MaxSlotsEn */
+    XW64(xhci_op, 0x30, (u64)xhci_dcbaa);                /* DCBAAP */
+    XW64(xhci_op, 0x18, (u64)xhci_cmd_ring | 1ull);      /* CRCR */
+    XW32(xhci_rt, 0x20 + 0x08, 1u);                      /* ERSTSZ */
+    XW64(xhci_rt, 0x20 + 0x10, (u64)xhci_erst);          /* ERSTBA */
+    XW64(xhci_rt, 0x20 + 0x18, (u64)xhci_evt_ring);      /* ERDP */
+    XW32(xhci_op, 0x00, XR32(xhci_op, 0x00) | 1u);       /* run */
+    for (u32 i = 0; i < 2000000u; i++) {
+        if ((XR32(xhci_op, 0x04) & 0x800u) == 0) break;
+    }
+    *max_ports = ports;
+    return 1;
+}
+
+static int xhci_port_reset(u32 p) {
+    u32 off = 0x400 + 0x10 * (p - 1);
+    u32 sc = XR32(xhci_op, off);
+    if ((sc & 1u) == 0) return 0;
+    XW32(xhci_op, off, sc | (1u << 4));
+    for (u32 i = 0; i < 2000000u; i++) {
+        if ((XR32(xhci_op, off) & (1u << 4)) == 0) break;
+    }
+    return 1;
+}
+
+static void xhci_kbd_boot(void) {
+    u32 dev = 0xFFFFFFFFu;
+    for (u32 d = 0; d < 32; d++) {
+        if (pci_read32(0, (u8)d, 0, 0) == 0xFFFFFFFFu) continue;
+        if ((pci_read32(0, (u8)d, 0, 8) >> 8) == 0x0C0330u) { dev = d; break; }
+    }
+    if (dev == 0xFFFFFFFFu) {
+        bloodos_serial_puts("[usb] no xHCI controller\n");
+        return;
+    }
+    pci_write32(0, (u8)dev, 0, 4, pci_read32(0, (u8)dev, 0, 4) | 0x6u);
+    u64 bar = (u64)(pci_read32(0, (u8)dev, 0, 0x10) & ~0xFu) | ((u64)pci_read32(0, (u8)dev, 0, 0x14) << 32);
+    mmio_map(bar, 1u << 21);
+    xhci_cap = (volatile u8 *)bar;
+    u32 ports = 0;
+    if (!xhci_controller_init(&ports)) {
+        bloodos_serial_puts("[usb] xHCI controller bring-up failed\n");
+        return;
+    }
+    for (u32 p = 1; p <= ports; p++) {
+        if ((XR32(xhci_op, 0x400 + 0x10 * (p - 1)) & 1u) != 0) { xhci_port = p; break; }
+    }
+    if (xhci_port == 0) {
+        bloodos_serial_puts("[usb] no USB device attached\n");
+        return;
+    }
+    if (!xhci_port_reset(xhci_port)) {
+        bloodos_serial_puts("[usb] port reset failed\n");
+        return;
+    }
+    xhci_speed = (XR32(xhci_op, 0x400 + 0x10 * (xhci_port - 1)) >> 10) & 0xFu;
+
+    u32 comp = 0;
+    if (!xhci_cmd(0, 0, 0, 9u, 0, &comp) || comp != 1u) {
+        bloodos_serial_puts("[usb] enable slot failed\n");
+        return;
+    }
+    xhci_slot = (xhci_last_dw3 >> 24) & 0xFFu;
+    if (xhci_slot == 0) {
+        bloodos_serial_puts("[usb] enable slot returned 0\n");
+        return;
+    }
+    *(volatile u64 *)(xhci_dcbaa + xhci_slot * 8) = (u64)xhci_dev_ctx;
+    if (!xhci_address_device()) {
+        bloodos_serial_puts("[usb] address device failed\n");
+        return;
+    }
+    if (!xhci_control(0x80, 6, 0x0100, 0, 8, xhci_buf, 1)) {
+        bloodos_serial_puts("[usb] device descriptor read failed\n");
+        return;
+    }
+    u32 mps = xhci_buf[7];
+    if (mps != 8u && mps != 0u) xhci_update_ep0(mps);
+    if (!xhci_control(0x80, 6, 0x0200, 0, 9, xhci_buf, 1)) {
+        bloodos_serial_puts("[usb] config descriptor read failed\n");
+        return;
+    }
+    u32 total = (u32)xhci_buf[2] | ((u32)xhci_buf[3] << 8);
+    if (total > 512u) total = 512u;
+    if (total < 9u) {
+        bloodos_serial_puts("[usb] config descriptor too short\n");
+        return;
+    }
+    if (!xhci_control(0x80, 6, 0x0200, 0, (u16)total, xhci_buf, 1)) {
+        bloodos_serial_puts("[usb] config descriptor read failed\n");
+        return;
+    }
+    u32 off = 0, iface = 0, ep_addr = 0, ep_mps = 0, ep_interval = 0, is_kbd = 0, cfgval = xhci_buf[5];
+    while (off + 2 <= total) {
+        u32 len = xhci_buf[off];
+        u32 ty = xhci_buf[off + 1];
+        if (len == 0 || off + len > total) break;
+        if (ty == 4u) {
+            iface = xhci_buf[off + 2];
+            is_kbd = (xhci_buf[off + 5] == 3u && xhci_buf[off + 6] == 1u && xhci_buf[off + 7] == 1u) ? 1u : 0u;
+        } else if (ty == 5u && is_kbd) {
+            if ((xhci_buf[off + 2] & 0x80u) != 0 && (xhci_buf[off + 3] & 3u) == 3u) {
+                ep_addr = xhci_buf[off + 2];
+                ep_mps = (u32)xhci_buf[off + 4] | ((u32)xhci_buf[off + 5] << 8);
+                ep_interval = xhci_buf[off + 6];
+            }
+        }
+        off += len;
+    }
+    if (ep_addr == 0) {
+        bloodos_serial_puts("[usb] no HID boot keyboard interface\n");
+        return;
+    }
+    xhci_control(0x00, 9, (u16)cfgval, 0, 0, 0, 0);        /* SET_CONFIGURATION */
+    xhci_control(0x21, 0x0A, 0, (u16)iface, 0, 0, 0);      /* SET_IDLE */
+    xhci_control(0x21, 0x0B, 0, (u16)iface, 0, 0, 0);      /* SET_PROTOCOL (boot) */
+
+    xhci_kbd_dci = ((u32)(ep_addr & 0x0Fu) * 2u) + (((ep_addr & 0x80u) != 0) ? 1u : 0u);
+    xhci_zbuf(xhci_in_ctx, 1024);
+    XW32(xhci_in_ctx, 4, 1u | (1u << xhci_kbd_dci));
+    volatile u32 *slot = (volatile u32 *)(xhci_in_ctx + xhci_cs);
+    slot[0] = (xhci_speed << 20) | (xhci_kbd_dci << 27);
+    slot[1] = xhci_port << 16;
+    volatile u32 *ep = (volatile u32 *)(xhci_in_ctx + xhci_cs * (xhci_kbd_dci + 1));
+    ep[0] = (ep_interval & 0xFFu) << 16;
+    ep[1] = (3u << 1) | (7u << 3) | ((ep_mps & 0x7FFu) << 16);
+    ep[2] = (u32)((u64)xhci_kbd_ring | 1ull);
+    ep[3] = (u32)((u64)xhci_kbd_ring >> 32);
+    ep[4] = 8;
+    if (!xhci_cmd((u32)((u64)xhci_in_ctx & 0xFFFFFFFFull), (u32)((u64)xhci_in_ctx >> 32), 0, 12u, xhci_slot, &comp) || comp != 1u) {
+        bloodos_serial_puts("[usb] configure endpoint failed\n");
+        return;
+    }
+    xhci_kbd_online = 1;
+    xhci_kbd_arm();
+    bloodos_serial_puts("[usb] xHCI keyboard online\n");
+}
+
 i64 bloodos_serial_getc(void) {
+    xhci_kbd_poll();
     if (kbd_tail != kbd_head) {
         u8 ch = kbd_buf[kbd_tail];
         kbd_tail = (kbd_tail + 1) % 64;
@@ -2432,6 +2864,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     fb_boot(multiboot_info, multiboot_magic);
     fb_report();
     nvme_boot();
+    xhci_kbd_boot();
     wrmsr(0xC0000101, (u64)&cpus[0]); /* per-CPU GS before the first timer IRQ */
     timer_init();
     threads_init();

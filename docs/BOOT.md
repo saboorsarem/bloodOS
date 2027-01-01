@@ -255,16 +255,22 @@ keypad slash and asterisk, cursor left as backspace, cursor right as space).
 types `help` and `echo SHIFT!` (shifted keys), checks that the shell answered, then
 dumps the screen to assert the framebuffer console has ink.
 
-**USB HID keyboards are BLOCKED.** The boundary can scan PCI and map MMIO (the NVMe
-driver does both), so an xHCI driver is reachable in principle, but it is a subsystem on its
-own: `USBCMD`/`USBSTS` bring-up and controller halt, the command ring with Enable Slot,
-Address Device and Configure Endpoint plus input/output device contexts, the event ring
-segment table, control transfers on endpoint 0 to fetch the device, configuration and HID
-report descriptors, an interrupt-IN transfer ring that has to be polled (the kernel has no
-transfer scheduling yet), and HID boot-protocol report decoding into the same key ring the
-PS/2 driver feeds. QEMU can emulate the whole path with
-`-device qemu-xhci -device usb-kbd`, so the next step is that driver plus a
-`scripts/run-usb-kbd-test.sh` that types through `usb-kbd` and asserts the shell answer.
+**USB HID keyboards (xHCI)** work. `xhci_kbd_boot` runs after the NVMe probe: it finds
+the controller on PCI (class 0x0C0330), maps BAR0, halts and resets it, programs
+CONFIG/DCBAAP/CRCR and the event ring segment table, then runs Enable Slot, Address
+Device (EP0 max packet 64 on high speed, 8 otherwise), reads the device descriptor,
+updates EP0 with the real bMaxPacketSize0, reads the configuration descriptor, issues
+SET_CONFIGURATION, SET_IDLE and SET_PROTOCOL(boot) over control transfers, and finally
+Configure Endpoint for the interrupt-IN endpoint. 8-byte boot-protocol reports are
+decoded into the same key ring the PS/2 driver feeds, with the shift modifiers applied,
+and both the interrupt-IN ring and the event ring are polled from `bloodos_serial_getc`.
+`scripts/run-usb-kbd-test.sh` boots `-device qemu-xhci -device usb-kbd`, types `help`
+through the monitor and asserts `[usb] xHCI keyboard online`, `[usb] HID report
+received` and the shell's answer.
+
+Known limits: contexts are built with 32-byte strides (QEMU models CSZ=1 controllers
+that way and CSZ=0 hardware agrees), there is no hot-plug or port-change handling, no
+hub traversal and the driver only consumes the six-key boot report.
 
 ### Installing to a disk
 

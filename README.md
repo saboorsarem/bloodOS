@@ -91,6 +91,9 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 
 - **Boot and shell** — GRUB multiboot ISO → 32→64-bit long-mode trampoline → Blood kernel entry;
   COM1 serial shell with in-kernel command dispatch.
+- **USB keyboard (xHCI)** — the kernel brings the xHCI controller up itself, enumerates an
+  attached HID keyboard in boot protocol and decodes its reports into the shell's input ring;
+  `scripts/run-usb-kbd-test.sh` proves it with QEMU's `qemu-xhci` + `usb-kbd`.
 - **Framebuffer console and PS/2 keyboard** — the kernel takes the linear framebuffer from the
   multiboot info (GRUB/UEFI) or programs Bochs VBE for 1024×768×32, and mirrors the whole
   console onto it through a built-in 5×7 font; IRQ1 on vector 0x21 decodes PS/2 scancodes into

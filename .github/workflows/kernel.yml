@@ -67,6 +67,12 @@ jobs:
           set -euo pipefail
           bash scripts/run-kbd-test.sh
 
+      - name: Boot in QEMU (USB HID keyboard over xHCI)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-usb-kbd-test.sh
+
       - name: Boot in QEMU (NVMe controller + sector read)
         if: always()
         run: |

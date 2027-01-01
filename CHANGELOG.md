@@ -39,6 +39,14 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **USB HID keyboard over xHCI:** PCI scan for class 0x0C0330, controller halt/reset,
+  command ring + event ring + device context array, Enable Slot, Address Device,
+  Evaluate Context, control transfers for the device/configuration descriptors,
+  SET_CONFIGURATION/SET_IDLE/SET_PROTOCOL, Configure Endpoint for the interrupt-IN
+  endpoint and boot-protocol report decoding into the shell's key ring (polled).
+  `scripts/run-usb-kbd-test.sh` covers it with `-device qemu-xhci -device usb-kbd`
+  and CI runs it.
+
 - **Installer (`tools/install-disk.sh`):** partitions a disk image or block device (MBR:
   ESP type 0xEF + BOFS type 0x99), creates the BOFS volume with the kernel image and extra
   files, makes a FAT32 ESP, copies `/boot/kernel.elf` and a GRUB config and runs
