@@ -180,8 +180,10 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
 - Dynamic ELF (PT_INTERP, relocations, ASLR); directory/persistent filesystem model.
 - Per-process address spaces, capability/quota enforcement.
 - Per-CPU load balancing and migration (a user slot can already be handed to an AP
-  with `runap N`; kernel threads and the shell stay on the BSP), per-process byte
-  quotas, kernel-fault recovery.
+  with `runap N` and ready slots are rebalanced, but migrating a *running* slot is
+  blocked: it needs a stop-the-slot IPI whose handler saves the register frame, releases
+  the per-CPU stack and resumes on the target CPU), per-process byte quotas,
+  kernel-fault recovery (BLOCKED: needs a fixup table and a setjmp-style frame).
 - BOFS filesystem exists (`fs ls|read|mount`, in-place `fs write` of existing files);
   file creation, a block allocator and NVMe are still missing.
 - In-kernel heap backed by real page frames (a 512-byte Blood bump arena exists and
