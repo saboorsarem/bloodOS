@@ -108,8 +108,54 @@ def entries(c):
                     struct.unpack_from("<I", e, 28)[0]))
     return out
 
+def lfn_names(c):
+    """Reassemble long-file-name entries (attribute 0x0F) in one directory."""
+    sec = cluster(c)
+    out = {}
+    pending = {}
+    for i in range(16):
+        e = sec[i * 32:(i + 1) * 32]
+        if e[0] == 0 or e[0] == 0xE5:
+            continue
+        if e[11] == 0x0F:
+            order = e[0] & 0x3F
+            units = []
+            for off in (1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30):
+                units.append(e[off] | (e[off + 1] << 8))
+            pending[order] = (units, e[13])
+            continue
+        if pending:
+            chars = []
+            for k in sorted(pending):
+                chars.extend(pending[k][0])
+            text = []
+            for u in chars:
+                if u == 0 or u == 0xFFFF:
+                    break
+                text.append(chr(u))
+            short = e[0:8].decode("ascii", "replace").rstrip() + e[8:11].decode("ascii", "replace").rstrip()
+            out["".join(text)] = (short, len(pending), pending[1][1])
+            pending = {}
+    return out
+
 root = entries(2)
 names = {n.strip(): (a, c, s) for n, a, c, s in root}
+lfns = lfn_names(2)
+if "bloodOS notes.txt" not in lfns:
+    fail("root directory has no long file name entry (found %s)" % sorted(lfns))
+short, seq, chk = lfns["bloodOS notes.txt"]
+if short != "BLOODN~1TXT" or seq != 2:
+    fail("long name is attached to %r via %d entries" % (short, seq))
+def fat_checksum(name11):
+    total = 0
+    for ch in name11.encode():
+        total = ((total >> 1) + (0x80 if total & 1 else 0) + ch) & 0xFF
+    return total
+if chk != fat_checksum(short):
+    fail("long-name checksum 0x%02x does not match the short name" % chk)
+long_entry = names.get("BLOODN~1.TXT")
+if long_entry is None or long_entry[2] != 23:
+    fail("the long-named file has no short entry of 23 bytes")
 for need in ("EFI", "BOOT", "INSTALL.TXT"):
     if need not in names:
         fail("root directory has no %s entry (found %s)" % (need, sorted(names)))
@@ -133,6 +179,18 @@ if "GRUB.CFG" not in grubdir:
 note = cluster(names["INSTALL.TXT"][1])[:names["INSTALL.TXT"][2]].decode()
 if note != "ESP written by bloodOS\n":
     fail("install.txt content is wrong: %r" % note)
+longdata = cluster(long_entry[1])[:long_entry[2]]
+if longdata != b"ESP written by bloodOS\n":
+    fail("the long-named file has the wrong content: %r" % longdata)
+extra = {n.strip(): (a, c, s) for n, a, c, s in entries(4)}
+if "EXTRA" not in extra or extra["EXTRA"][0] != 0x10:
+    fail("EFI/BOOT/EXTRA directory missing")
+deep = {n.strip(): (a, c, s) for n, a, c, s in entries(extra["EXTRA"][1])}
+if "NOTES.TXT" not in deep:
+    fail("EFI/BOOT/EXTRA/notes.txt missing")
+deep_text = cluster(deep["NOTES.TXT"][1])[:deep["NOTES.TXT"][2]].decode()
+if deep_text != "deep dir file\n":
+    fail("third-level file content is wrong: %r" % deep_text)
 print("host-side FAT32 parse ok: BPB, FAT chain 2..9, /EFI/BOOT/grub.cfg, /boot/grub/grub.cfg, /install.txt")
 EOF
 

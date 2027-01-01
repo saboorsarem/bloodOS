@@ -12,6 +12,13 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
+- The in-kernel FAT32 ESP writer now emits long-file-name entries: a
+  `fat_checksum` over the 8.3 short name and `fat_lfn_entry` for the 13-character
+  UTF-16 chunks, used for a `bloodOS notes.txt` file in the root directory
+  (two LFN entries in front of its `BLOODN~1.TXT` short entry). It also writes a
+  third directory level, `/EFI/BOOT/EXTRA/notes.txt`. `scripts/run-esp-install-test.sh`
+  reassembles the LFN entries, verifies the checksum and reads both new files
+  back from the image.
 - The e1000 receive path is interrupt-driven: the controller's PCI interrupt line is
   read from config space, an IDT gate is installed for its vector after the IDT is
   built, the PIC mask is cleared and RXT0/LSC are unmasked; `bloodos_eth_isr`

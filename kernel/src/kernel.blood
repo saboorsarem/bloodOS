@@ -694,6 +694,56 @@ fn fat_entry(mut buf: [u8; 512], slot: u64, name: [u8; 11], attr: u8, cluster: u
     buf[o + 31] = ((size >> 24) & 255).to_u8()
 }
 
+// FAT 8.3 short-name checksum, used by long-file-name entries.
+fn fat_checksum(name: [u8; 11]) -> u64 {
+    let sum: u64 = 0
+    let i: u64 = 0
+    while i < 11 {
+        let hi: u64 = 0
+        if (sum & 1) != 0 {
+            hi = 128
+        }
+        sum = (sum >> 1) + hi + name[i].to_u64()
+        sum = sum & 255
+        i += 1
+    }
+    sum
+}
+
+// One long-file-name entry (attribute 0x0F) for 13 UTF-16 code units.
+fn fat_lfn_entry(mut buf: [u8; 512], slot: u64, order: u64, chk: u64, chars: [u8; 26]) {
+    let o = slot * 32
+    let i: u64 = 0
+    while i < 32 {
+        buf[o + i] = 0
+        i += 1
+    }
+    buf[o] = order.to_u8()
+    let k: u64 = 0
+    while k < 5 {
+        buf[o + 1 + k * 2] = chars[k * 2]
+        buf[o + 1 + k * 2 + 1] = chars[k * 2 + 1]
+        k += 1
+    }
+    buf[o + 11] = 15
+    buf[o + 12] = 0
+    buf[o + 13] = chk.to_u8()
+    k = 0
+    while k < 6 {
+        buf[o + 14 + k * 2] = chars[10 + k * 2]
+        buf[o + 14 + k * 2 + 1] = chars[10 + k * 2 + 1]
+        k += 1
+    }
+    buf[o + 26] = 0
+    buf[o + 27] = 0
+    k = 0
+    while k < 2 {
+        buf[o + 28 + k * 2] = chars[22 + k * 2]
+        buf[o + 28 + k * 2 + 1] = chars[22 + k * 2 + 1]
+        k += 1
+    }
+}
+
 fn fat_write(lba: u64, sec: [u8; 512]) -> bool needs { Console } {
     let n = Console.disk_write(lba, sec[0..512])
     n == 512
@@ -820,7 +870,7 @@ fn install_esp(dev: u64) needs { Console } {
     let fat0: [u8; 512] = [0; 512]
     fat_le32(mut fat0, 0, 268435448)
     let c: u64 = 1
-    while c <= 9 {
+    while c <= 12 {
         fat_le32(mut fat0, c * 4, 268435455)
         c += 1
     }
@@ -868,6 +918,13 @@ fn install_esp(dev: u64) needs { Console } {
         ni += 1
     }
 
+    let notes: [u8; 512] = [0; 512]
+    let notes_text: [u8; 20] = [100, 101, 101, 112, 32, 100, 105, 114, 32, 102, 105, 108, 101, 10, 0, 0, 0, 0, 0, 0]
+    let nti: u64 = 0
+    while nti < 20 {
+        notes[nti] = notes_text[nti]
+        nti += 1
+    }
     let root: [u8; 512] = [0; 512]
     fat_entry(mut root, 0, n_efi, 16, 3, 0)
     fat_entry(mut root, 1, n_boot, 16, 6, 0)
@@ -880,6 +937,19 @@ fn install_esp(dev: u64) needs { Console } {
     fat_entry(mut bootdir, 0, n_grub, 16, 7, 0)
     let grubdir: [u8; 512] = [0; 512]
     fat_entry(mut grubdir, 0, n_cfg, 32, 8, 63)
+    let extradir: [u8; 512] = [0; 512]
+
+    let n_long: [u8; 11] = [66, 76, 79, 79, 68, 78, 126, 49, 84, 88, 84]
+    let chk = fat_checksum(n_long)
+    let lfn1: [u8; 26] = [98, 0, 108, 0, 111, 0, 111, 0, 100, 0, 79, 0, 83, 0, 32, 0, 110, 0, 111, 0, 116, 0, 101, 0, 115, 0]
+    let lfn2: [u8; 26] = [46, 0, 116, 0, 120, 0, 116, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+    fat_lfn_entry(mut root, 3, 66, chk, lfn2)
+    fat_lfn_entry(mut root, 4, 1, chk, lfn1)
+    fat_entry(mut root, 5, n_long, 32, 10, 23)
+    let n_extra: [u8; 11] = [69, 88, 84, 82, 65, 32, 32, 32, 32, 32, 32]
+    fat_entry(mut efiboot, 1, n_extra, 16, 11, 0)
+    let n_notes: [u8; 11] = [78, 79, 84, 69, 83, 32, 32, 32, 84, 88, 84]
+    fat_entry(mut extradir, 0, n_notes, 32, 12, 14)
 
     let d0 = base + dstart
     if !fat_write(d0, root) {
@@ -892,6 +962,9 @@ fn install_esp(dev: u64) needs { Console } {
     fat_write(d0 + 4, bootdir)
     fat_write(d0 + 5, grubdir)
     fat_write(d0 + 6, cfg2)
+    fat_write(d0 + 8, note)
+    fat_write(d0 + 9, extradir)
+    fat_write(d0 + 10, notes)
     if !fat_write(d0 + 7, note) {
         out("install: file write failed\n")
         return
