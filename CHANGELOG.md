@@ -39,6 +39,11 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **e1000 network driver (polled):** PCI scan, BAR0 MMIO, reset, EEPROM MAC, RX/TX
+  descriptor rings, MAC filter; `net` and `net arp` shell commands. `scripts/run-qemu.sh`
+  asserts the controller line and an ARP reply from QEMU's user-mode gateway 10.0.2.2.
+  No TCP/IP stack yet.
+
 - **Kernel-fault probe recovery:** the exception stub passes the register frame to the
   handler; `bloodos_probe_read` (boot.S) marks a probe window whose fault is turned into a
   return to the fixup label (frame RIP rewrite) instead of a panic. New `probe ADDR` shell

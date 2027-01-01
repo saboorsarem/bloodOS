@@ -133,6 +133,8 @@ send() {
   send 'ps'
   send 'ticks'
   send 'probe 1099511627776'
+  send 'net'
+  send 'net arp'
   send 'heap'
   send 'panic'
   sleep 2
@@ -171,6 +173,11 @@ fi
 
 # kernel-fault recovery: a probe of an unmapped address is turned into a fixup
 # return instead of a panic, and the shell keeps running
+# e1000 NIC: the MAC from the EEPROM and an ARP request answered by QEMU's user net
+need "[net] e1000 "
+need "net: online 1 mac "
+need "net: ARP reply from 10.0.2.2"
+
 need "PROBE: kernel fault recovered at"
 need "probe: kernel fault recovered at 1099511627776"
 

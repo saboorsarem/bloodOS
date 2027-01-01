@@ -42,10 +42,31 @@ extern service Console {
     fn disk_select(dev: u64) -> u64 = "bloodos_disk_select"
     fn probe_value(addr: u64) -> u64 = "bloodos_probe_value"
     fn probe_ok() -> u64 = "bloodos_probe_ok"
+    fn net_online() -> u64 = "bloodos_net_online"
+    fn net_mac(i: u64) -> u64 = "bloodos_net_mac"
+    fn net_arp() -> u64 = "bloodos_net_arp"
+    fn net_arp_ip() -> u64 = "bloodos_net_arp_ip"
 }
 
 fn out(text: str) needs { Console } {
     let _ = Console.write(text)
+}
+
+fn out_hex8(value: u64) needs { Console } {
+    let buf: [u8; 2] = [48, 48]
+    let hi = (value >> 4) & 15
+    let lo = value & 15
+    if hi < 10 {
+        buf[0] = (48 + hi).to_u8()
+    } else {
+        buf[0] = (87 + hi).to_u8()
+    }
+    if lo < 10 {
+        buf[1] = (48 + lo).to_u8()
+    } else {
+        buf[1] = (87 + lo).to_u8()
+    }
+    let _ = Console.write(buf[0..2])
 }
 
 fn out_u64(value: u64) needs { Console } {
@@ -938,6 +959,37 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
         vfs_command(line, len, mut vfs)
     } else if same_token(line, t0, "install") {
         install_cmd(line, len)
+    } else if same_token(line, t0, "net") {
+        let sub = token(line, len, 1)
+        if same_token(line, sub, "arp") {
+            if Console.net_arp() == 1 {
+                let ip = Console.net_arp_ip()
+                out("net: ARP reply from ")
+                out_u64(ip & 255)
+                out(".")
+                out_u64((ip >> 8) & 255)
+                out(".")
+                out_u64((ip >> 16) & 255)
+                out(".")
+                out_u64((ip >> 24) & 255)
+                out("\n")
+            } else {
+                out("net: no ARP reply\n")
+            }
+        } else {
+            out("net: online ")
+            out_u64(Console.net_online())
+            out(" mac ")
+            let i: u64 = 0
+            while i < 6 {
+                out_hex8(Console.net_mac(i))
+                if i < 5 {
+                    out(":")
+                }
+                i += 1
+            }
+            out("\n")
+        }
     } else if same_token(line, t0, "probe") {
         let addr = parse_u64(token_buff(line, len, 1))
         let v = Console.probe_value(addr)

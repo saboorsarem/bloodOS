@@ -1121,6 +1121,204 @@ static void xhci_kbd_boot(void) {
     bloodos_serial_puts("[usb] xHCI keyboard online\n");
 }
 
+/* --- e1000 network interface (polled) -------------------------------------- */
+/* The boundary brings an Intel 82540EM up: PCI scan for class 0x020000, BAR0
+ * MMIO, reset, MAC from the EEPROM, RX and TX descriptor rings. Sending and
+ * receiving are pure polling from the shell; there is no TCP/IP stack. */
+
+static volatile u8 *e1000_mmio = 0;
+static u8 e1000_mac[6];
+static int e1000_online = 0;
+static u64 e1000_tx_count = 0, e1000_rx_count = 0;
+static u8 e1000_rx_desc[8 * 16] __attribute__((aligned(16)));
+static u8 e1000_tx_desc[8 * 16] __attribute__((aligned(16)));
+static u8 e1000_rx_buf[8][2048] __attribute__((aligned(16)));
+static u8 e1000_tx_buf[2048] __attribute__((aligned(16)));
+static u32 e1000_rx_tail = 0;
+static u32 e1000_tx_tail = 0;
+
+#define E1000_W32(off, v) (*(volatile u32 *)(e1000_mmio + (off)) = (v))
+#define E1000_R32(off) (*(volatile u32 *)(e1000_mmio + (off)))
+
+static u16 e1000_eeprom(u32 addr) {
+    E1000_W32(0x0014, 1u | (addr << 8));
+    for (u32 i = 0; i < 100000u; i++) {
+        u32 v = E1000_R32(0x0014);
+        if ((v & 0x10u) != 0) return (u16)(v >> 16);
+    }
+    return 0;
+}
+
+static void net_puts(const char *text) { bloodos_serial_puts(text); }
+
+
+static void net_mac(const u8 *mac) {
+    const char *hex = "0123456789abcdef";
+    for (int i = 0; i < 6; i++) {
+        serial_putc(hex[(mac[i] >> 4) & 0xF]);
+        serial_putc(hex[mac[i] & 0xF]);
+        if (i != 5) serial_putc(':');
+    }
+}
+
+static void e1000_tx_setup(u32 i) {
+    volatile u32 *d = (volatile u32 *)(e1000_tx_desc + i * 16);
+    d[0] = (u32)((u64)e1000_tx_buf & 0xFFFFFFFFull);
+    d[1] = (u32)((u64)e1000_tx_buf >> 32);
+    d[2] = 0;
+    d[3] = 0;
+}
+
+static int net_tx(const u8 *frame, u32 len) {
+    if (!e1000_online || len > 2000) return 0;
+    for (u32 i = 0; i < len; i++) e1000_tx_buf[i] = frame[i];
+    u32 i = e1000_tx_tail;
+    volatile u8 *d = (volatile u8 *)(e1000_tx_desc + i * 16);
+    *(volatile u32 *)(d + 0) = (u32)((u64)e1000_tx_buf & 0xFFFFFFFFull);
+    *(volatile u32 *)(d + 4) = (u32)((u64)e1000_tx_buf >> 32);
+    *(volatile u16 *)(d + 8) = (u16)len;
+    d[11] = 0x0B;   /* cmd: EOP | IFCS | RS */
+    d[12] = 0;      /* status */
+    __sync_synchronize();
+    e1000_tx_tail = (i + 1) % 8;
+    E1000_W32(0x3818, e1000_tx_tail);
+    for (u32 spin = 0; spin < 2000000u; spin++) {
+        /* the descriptor is done when the device marks DD or has advanced TDH */
+        if ((d[12] & 1) != 0 || E1000_R32(0x3810) == e1000_tx_tail) {
+            e1000_tx_count++;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Returns the length of the next received frame, 0 if none is pending. */
+static u32 net_rx(u8 *out) {
+    if (!e1000_online) return 0;
+    volatile u8 *d = (volatile u8 *)(e1000_rx_desc + e1000_rx_tail * 16);
+    if ((d[12] & 1) == 0) return 0;
+    u32 len = (u32)d[8] | ((u32)d[9] << 8);
+    if (len > 2048) len = 2048;
+    for (u32 i = 0; i < len; i++) out[i] = e1000_rx_buf[e1000_rx_tail][i];
+    d[12] = 0;
+    E1000_W32(0x2818, e1000_rx_tail);
+    e1000_rx_tail = (e1000_rx_tail + 1) % 8;
+    e1000_rx_count++;
+    return len;
+}
+
+static void net_boot(void) {
+    u32 dev = 0xFFFFFFFFu;
+    for (u32 d = 0; d < 32; d++) {
+        if (pci_read32(0, (u8)d, 0, 0) == 0xFFFFFFFFu) continue;
+        if ((pci_read32(0, (u8)d, 0, 8) >> 8) == 0x020000u) { dev = d; break; }
+    }
+    if (dev == 0xFFFFFFFFu) {
+        net_puts("[net] no ethernet controller\n");
+        return;
+    }
+    pci_write32(0, (u8)dev, 0, 4, pci_read32(0, (u8)dev, 0, 4) | 0x6u);
+    u64 bar = (u64)(pci_read32(0, (u8)dev, 0, 0x10) & ~0xFu);
+    if (!mmio_map(bar, 1u << 21)) {
+        net_puts("[net] cannot map the controller BAR\n");
+        return;
+    }
+    e1000_mmio = (volatile u8 *)bar;
+    E1000_W32(0x0000, E1000_R32(0x0000) | (1u << 26));    /* CTRL.RST */
+    for (u32 i = 0; i < 2000000u; i++) {
+        if ((E1000_R32(0x0000) & (1u << 26)) == 0) break;
+    }
+    E1000_W32(0x00D8, 0xFFFFFFFFu);                        /* IMC: no interrupts */
+    u16 a = e1000_eeprom(0), b = e1000_eeprom(1), c2 = e1000_eeprom(2);
+    if (a == 0xFFFF && b == 0xFFFF && c2 == 0xFFFF) {
+        net_puts("[net] controller has no EEPROM MAC\n");
+        return;
+    }
+    e1000_mac[0] = (u8)(a & 0xFF);
+    e1000_mac[1] = (u8)(a >> 8);
+    e1000_mac[2] = (u8)(b & 0xFF);
+    e1000_mac[3] = (u8)(b >> 8);
+    e1000_mac[4] = (u8)(c2 & 0xFF);
+    e1000_mac[5] = (u8)(c2 >> 8);
+    E1000_W32(0x5400, (u32)e1000_mac[0] | ((u32)e1000_mac[1] << 8) | ((u32)e1000_mac[2] << 16) | ((u32)e1000_mac[3] << 24));
+    E1000_W32(0x5404, (u32)e1000_mac[4] | ((u32)e1000_mac[5] << 8) | (1u << 31));
+
+    xhci_zbuf(e1000_rx_desc, sizeof(e1000_rx_desc));
+    xhci_zbuf(e1000_tx_desc, sizeof(e1000_tx_desc));
+    for (u32 i = 0; i < 8; i++) {
+        volatile u32 *d = (volatile u32 *)(e1000_rx_desc + i * 16);
+        d[0] = (u32)((u64)e1000_rx_buf[i] & 0xFFFFFFFFull);
+        d[1] = (u32)((u64)e1000_rx_buf[i] >> 32);
+    }
+    E1000_W32(0x2800, (u32)((u64)e1000_rx_desc & 0xFFFFFFFFull));
+    E1000_W32(0x2804, (u32)((u64)e1000_rx_desc >> 32));
+    E1000_W32(0x2808, 128);
+    E1000_W32(0x2810, 0);
+    E1000_W32(0x2818, 7);
+    E1000_W32(0x0100, (1u << 1) | (1u << 15) | (1u << 26)); /* RCTL: EN | BAM | SECRC */
+
+    for (u32 i = 0; i < 8; i++) e1000_tx_setup(i);
+    E1000_W32(0x3800, (u32)((u64)e1000_tx_desc & 0xFFFFFFFFull));
+    E1000_W32(0x3804, (u32)((u64)e1000_tx_desc >> 32));
+    E1000_W32(0x3808, 128);
+    E1000_W32(0x3810, 0);
+    E1000_W32(0x3818, 0);
+    E1000_W32(0x0400, (1u << 1) | (1u << 3) | (0x10u << 4) | (0x40u << 12)); /* TCTL: EN | PSP */
+    e1000_online = 1;
+    net_puts("[net] e1000 ");
+    net_mac(e1000_mac);
+    net_puts(" online\n");
+}
+
+/* ARP request for 10.0.2.2, then poll for the reply. Returns the reply IP. */
+static u64 net_arp_request(u64 *out_ip, u8 *out_mac) {
+    if (!e1000_online) return 0;
+    u8 frame[64];
+    for (u32 i = 0; i < 64; i++) frame[i] = 0;
+    for (u32 i = 0; i < 6; i++) frame[i] = 0xFF;
+    for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
+    frame[12] = 0x08;
+    frame[13] = 0x06;
+    frame[14] = 0x00; frame[15] = 0x01;   /* htype */
+    frame[16] = 0x08; frame[17] = 0x00;   /* ptype */
+    frame[18] = 6;
+    frame[19] = 4;
+    frame[20] = 0x00; frame[21] = 0x01;   /* request */
+    for (u32 i = 0; i < 6; i++) frame[22 + i] = e1000_mac[i];
+    frame[28] = 10; frame[29] = 0; frame[30] = 2; frame[31] = 15;
+    frame[38] = 10; frame[39] = 0; frame[40] = 2; frame[41] = 2;
+    if (!net_tx(frame, 60)) return 0;
+    u8 rx[2048];
+    for (u32 spin = 0; spin < 4000000u; spin++) {
+        u32 len = net_rx(rx);
+        if (len >= 42 && rx[12] == 0x08 && rx[13] == 0x06 && rx[20] == 0 && rx[21] == 2) {
+            if (out_ip) *out_ip = (u64)rx[28] | ((u64)rx[29] << 8) | ((u64)rx[30] << 16) | ((u64)rx[31] << 24);
+            if (out_mac) for (u32 i = 0; i < 6; i++) out_mac[i] = rx[22 + i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static u64 net_arp_ip = 0;
+
+u64 bloodos_net_arp(void) {
+    u64 ip = 0;
+    u8 mac[6];
+    if (net_arp_request(&ip, mac)) {
+        net_arp_ip = ip;
+        return 1;
+    }
+    return 0;
+}
+
+u64 bloodos_net_arp_ip(void) { return net_arp_ip; }
+
+u64 bloodos_net_mac(u64 idx) { return idx < 6 ? (u64)e1000_mac[idx] : 0; }
+u64 bloodos_net_rx_count(void) { return e1000_rx_count; }
+u64 bloodos_net_tx_count(void) { return e1000_tx_count; }
+u64 bloodos_net_online(void) { return (u64)e1000_online; }
+
 i64 bloodos_serial_getc(void) {
     xhci_kbd_poll();
     if (kbd_tail != kbd_head) {
@@ -3031,6 +3229,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     fb_report();
     nvme_boot();
     xhci_kbd_boot();
+    net_boot();
     wrmsr(0xC0000101, (u64)&cpus[0]); /* per-CPU GS before the first timer IRQ */
     timer_init();
     nvme_msix_enable();

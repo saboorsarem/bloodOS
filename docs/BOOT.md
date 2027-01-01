@@ -272,6 +272,16 @@ Known limits: contexts are built with 32-byte strides (QEMU models CSZ=1 control
 that way and CSZ=0 hardware agrees), there is no hot-plug or port-change handling, no
 hub traversal and the driver only consumes the six-key boot report.
 
+### e1000 network interface
+
+`net_boot` finds the Intel 82540EM on PCI (class 0x020000), maps BAR0, resets the
+controller, reads the MAC from the EEPROM, programs the receive and transmit descriptor
+rings and the MAC filter registers, and reports `[net] e1000 52:54:00:12:34:56 online`.
+`net_tx` posts one descriptor, sets TDT and waits for the device to consume it (DD bit or
+TDH advance); `net_rx` drains the receive ring. The `net` shell command prints the MAC and
+`net arp` sends an ARP request for 10.0.2.2, polls for the reply and prints
+`net: ARP reply from 10.0.2.2`. There is no TCP/IP stack: framing stops at ARP.
+
 ### Kernel-fault probe recovery
 
 `bloodos_exception_handler` now receives a pointer to the saved register frame (the

@@ -98,6 +98,8 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
   multiboot info (GRUB/UEFI) or programs Bochs VBE for 1024×768×32, and mirrors the whole
   console onto it through a built-in 5×7 font; IRQ1 on vector 0x21 decodes PS/2 scancodes into
   the shell's input ring, so `help` can be typed on a real keyboard. COM1 stays the primary console.
+- **e1000 network driver** — polled RX/TX rings, EEPROM MAC and an ARP round trip against
+  QEMU's user-mode network (`net arp`); no TCP/IP stack yet.
 - **NVMe storage** — a polled NVMe driver (PCI scan, BAR0 MMIO, admin queue pair, one IO
   queue pair) serves the block layer: NVM read and NVM write, so BOFS mount/read/write work on
   an NVMe namespace. `scripts/run-nvme-test.sh` proves it against an emulated controller.
