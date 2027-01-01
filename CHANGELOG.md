@@ -12,6 +12,11 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
+- e1000 transmit path: every descriptor now owns its own 2 KiB buffer (the
+  single shared buffer could be overwritten by the next send while the previous
+  frame was still in flight) and the TXDW interrupt is unmasked and counted in
+  the ISR alongside the receive interrupts. `net_tx` still waits for the
+  descriptor's DD bit before returning, so completion is polled per frame.
 - An in-tree UEFI loader (`boot/efi/loader.c`) is now built and booted in a QEMU
   test: `tools/build-efi.sh` compiles it to a PE32+ EFI application with
   `clang --target=x86_64-unknown-windows -fuse-ld=lld`, `tools/make-efi-esp.py`

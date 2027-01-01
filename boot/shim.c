@@ -1407,7 +1407,7 @@ static u64 e1000_tx_count = 0, e1000_rx_count = 0;
 static u8 e1000_rx_desc[8 * 16] __attribute__((aligned(16)));
 static u8 e1000_tx_desc[8 * 16] __attribute__((aligned(16)));
 static u8 e1000_rx_buf[8][2048] __attribute__((aligned(16)));
-static u8 e1000_tx_buf[2048] __attribute__((aligned(16)));
+static u8 e1000_tx_buf[8][2048] __attribute__((aligned(16)));
 static u32 e1000_rx_tail = 0;
 static u32 e1000_tx_tail = 0;
 
@@ -1443,19 +1443,19 @@ static void net_mac(const u8 *mac) {
 
 static void e1000_tx_setup(u32 i) {
     volatile u32 *d = (volatile u32 *)(e1000_tx_desc + i * 16);
-    d[0] = (u32)((u64)e1000_tx_buf & 0xFFFFFFFFull);
-    d[1] = (u32)((u64)e1000_tx_buf >> 32);
+    d[0] = (u32)((u64)e1000_tx_buf[i] & 0xFFFFFFFFull);
+    d[1] = (u32)((u64)e1000_tx_buf[i] >> 32);
     d[2] = 0;
     d[3] = 0;
 }
 
 static int net_tx(const u8 *frame, u32 len) {
     if (!e1000_online || len > 2000) return 0;
-    for (u32 i = 0; i < len; i++) e1000_tx_buf[i] = frame[i];
     u32 i = e1000_tx_tail;
+    for (u32 k = 0; k < len; k++) e1000_tx_buf[i][k] = frame[k];
     volatile u8 *d = (volatile u8 *)(e1000_tx_desc + i * 16);
-    *(volatile u32 *)(d + 0) = (u32)((u64)e1000_tx_buf & 0xFFFFFFFFull);
-    *(volatile u32 *)(d + 4) = (u32)((u64)e1000_tx_buf >> 32);
+    *(volatile u32 *)(d + 0) = (u32)((u64)e1000_tx_buf[i] & 0xFFFFFFFFull);
+    *(volatile u32 *)(d + 4) = (u32)((u64)e1000_tx_buf[i] >> 32);
     *(volatile u16 *)(d + 8) = (u16)len;
     d[11] = 0x0B;   /* cmd: EOP | IFCS | RS */
     d[12] = 0;      /* status */
@@ -1479,6 +1479,7 @@ static u8 net_rxq[NET_RXQ][2048];
 static volatile u32 net_rxq_len[NET_RXQ];
 static volatile u32 net_rxq_head = 0, net_rxq_tail = 0;
 static volatile u64 net_irq_count = 0;
+static volatile u64 net_tx_irqs = 0;
 static volatile u64 net_rx_dropped = 0;
 static volatile u64 net_rx_polled = 0;
 
@@ -1511,8 +1512,9 @@ static void e1000_drain_rx(void) {
 static u8 net_irq_line = 0xFF;
 void bloodos_eth_isr(void) {
     if (e1000_mmio != 0) {
-        (void)E1000_R32(0x00C0); /* ICR: clear the interrupt cause */
-        e1000_drain_rx();
+        u32 cause = E1000_R32(0x00C0); /* ICR: clear the interrupt cause */
+        if ((cause & 0x80u) != 0) e1000_drain_rx();
+        if ((cause & 0x01u) != 0) net_tx_irqs++;
     }
     net_irq_count++;
     if (net_irq_line >= 8) outb(0xA0, 0x20);
@@ -1615,7 +1617,7 @@ static void net_irq_enable(void) {
         outb(0x21, (u8)(inb(0x21) & ~(1u << irq)));
     }
     (void)E1000_R32(0x00C0);
-    E1000_W32(0x00D0, 0x84u); /* IMS: RXT0 | LSC */
+    E1000_W32(0x00D0, 0x85u); /* IMS: TXDW | RXT0 | LSC */
     net_puts("[net] e1000 irq ");
     net_puts_char((char)('0' + irq / 10u));
     net_puts_char((char)('0' + irq % 10u));
