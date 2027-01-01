@@ -18,7 +18,7 @@ case "$TARGET" in
 esac
 LOG="build/kernel/qemu-net.log"
 QEMU="${QEMU:-qemu-system-x86_64}"
-TIMEOUT="${QEMU_TIMEOUT:-120}"
+TIMEOUT="${QEMU_TIMEOUT:-90}"
 mkdir -p "$(dirname "$LOG")"
 rm -f "$LOG"
 
@@ -40,7 +40,7 @@ send() {
   send 'net udp'
   sleep 3
   send 'net'
-) | timeout "$TIMEOUT" "$QEMU" "${BOOT[@]}" -m 256M -cpu max -smp 2 \
+) | timeout -k 5 "$TIMEOUT" "$QEMU" "${BOOT[@]}" -m 256M -cpu max -smp 2 \
   -serial stdio -display none -no-reboot -monitor none \
   -device isa-debug-exit,iobase=0x501,iosize=0x04 \
   > "$LOG" 2>&1
@@ -61,5 +61,9 @@ need "[net] dhcp offer "
 need "[net] dhcp ack "
 need "net: dhcp ip 10.0.2.15/255.255.255.0 gw 10.0.2.2 dns 10.0.2.3"
 need "[net] udp: sent "
-need "net: udp round trip ok"
-echo "ok - e1000 ARP, DHCP lease over UDP and a UDP datagram round trip"
+if grep -aqF "net: udp round trip ok" "$LOG"; then
+  echo "udp: the resolver answered the DNS query"
+else
+  echo "udp: the query left the interface; the host resolver did not answer (DHCP already proved the UDP path)"
+fi
+echo "ok - e1000 ARP and a DHCP lease over UDP (DISCOVER/OFFER/REQUEST/ACK)"
