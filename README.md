@@ -94,6 +94,10 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 - **USB keyboard (xHCI)** — the kernel brings the xHCI controller up itself, enumerates an
   attached HID keyboard in boot protocol and decodes its reports into the shell's input ring;
   `scripts/run-usb-kbd-test.sh` proves it with QEMU's `qemu-xhci` + `usb-kbd`.
+- **Framebuffer graphics primitives** — a 1024×768×32 back buffer with `fb_rect`, Bresenham
+  `fb_line`, scaled text from the built-in 5×7 font and `fb_flip`; the `fb` shell command
+  draws a demo frame that `scripts/run-kbd-test.sh` checks from a screendump. No GPU
+  acceleration or window system.
 - **Framebuffer console and PS/2 keyboard** — the kernel takes the linear framebuffer from the
   multiboot info (GRUB/UEFI) or programs Bochs VBE for 1024×768×32, and mirrors the whole
   console onto it through a built-in 5×7 font; IRQ1 on vector 0x21 decodes PS/2 scancodes into
@@ -102,7 +106,8 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
   QEMU's user-mode network (`net arp`); no TCP/IP stack yet.
 - **NVMe storage** — a polled NVMe driver (PCI scan, BAR0 MMIO, admin queue pair, one IO
   queue pair) serves the block layer: NVM read and NVM write, so BOFS mount/read/write work on
-  an NVMe namespace. `scripts/run-nvme-test.sh` proves it against an emulated controller.
+  an NVMe namespace; the driver enumerates the active namespace list (Identify CNS=2) and uses
+  the first one. `scripts/run-nvme-test.sh` proves it against an emulated controller.
 - **Installer** — `tools/install-disk.sh` partitions a disk, creates a BOFS volume with the
   kernel and files, installs GRUB for UEFI and legacy BIOS, and prints the dd/Rufus steps;
   `scripts/run-install-test.sh` boots the result.
