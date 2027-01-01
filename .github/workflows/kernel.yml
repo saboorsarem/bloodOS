@@ -150,3 +150,9 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/boot-uefi-qemu.sh build/kernel/bloodos.iso
+
+      - name: Boot the in-tree UEFI loader under OVMF
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/boot-efi-loader-test.sh

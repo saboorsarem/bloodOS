@@ -12,6 +12,16 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
+- An in-tree UEFI loader (`boot/efi/loader.c`) is now built and booted in a QEMU
+  test: `tools/build-efi.sh` compiles it to a PE32+ EFI application with
+  `clang --target=x86_64-unknown-windows -fuse-ld=lld`, `tools/make-efi-esp.py`
+  lays down a FAT32 ESP holding it as `\EFI\BOOT\BOOTX64.EFI`, and
+  `scripts/boot-efi-loader-test.sh` boots that image under OVMF and checks the
+  loader's ConOut banner. This also pins down why the earlier attempts fell
+  through to the next boot option: the image needs a `.reloc` directory, and the
+  ESP must be a FAT32 volume with enough clusters — on a small image OVMF prints
+  `failed to load Boot0002 "UEFI QEMU HARDDISK": Not Found` and skips it. The
+  loader only prints and halts; loading the kernel ELF is not done yet.
 - The in-kernel FAT32 ESP writer now emits long-file-name entries: a
   `fat_checksum` over the 8.3 short name and `fat_lfn_entry` for the 13-character
   UTF-16 chunks, used for a `bloodOS notes.txt` file in the root directory

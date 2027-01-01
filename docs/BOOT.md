@@ -288,13 +288,27 @@ formats a FAT32 EFI system partition (BPB, FSInfo, two 1024-sector FATs, root cl
 and writes `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt`. The GRUB boot
 stages themselves (`BOOTX64.EFI`, `boot.img`/`core.img`) are still installed by the host
 through `tools/install-disk.sh`; the kernel has no GRUB binaries and no copy of its own
-ELF image to place on the ESP. An in-tree PE32+ EFI loader was written and embedded
-(`clang --target=x86_64-unknown-windows` plus `lld-link /subsystem:efi_application`) and the
-installer wrote it with the flat kernel image. Without a `.reloc` directory OVMF never ran it;
-a volatile table of function pointers gave the image a `.reloc` section and OVMF then executed
-it once (the page fault it hit was a bug in the loader, not in the image format), but after
-that fix the firmware fell through to the next boot option without running it. The attempts
-were reverted and the host tools remain the supported install path.
+ELF image to place on the ESP. The host tools remain the supported install path and the GRUB
+stages are still installed by them.
+
+### In-tree UEFI loader (boot/efi/loader.c)
+
+`tools/build-efi.sh` builds `boot/efi/loader.c` into a PE32+ EFI application
+(`clang --target=x86_64-unknown-windows -fuse-ld=lld`, `/subsystem:efi_application`,
+`/entry:efi_main`), `tools/make-efi-esp.py` lays down a FAT32 ESP holding it as
+`\EFI\BOOT\BOOTX64.EFI`, and `scripts/boot-efi-loader-test.sh` boots that image under OVMF.
+The loader prints through `EFI_SYSTEM_TABLE->ConOut` and halts; it does not load the kernel yet.
+
+Two things make OVMF run a hand-built image, and both were the reason the earlier attempts
+"fell through to the next boot option":
+
+- **A `.reloc` directory.** A PE image without one is not executed. A `volatile` table of
+  function pointers in the image forces a real `.reloc` (data directory 5).
+- **A FAT32 volume with enough clusters.** `make-efi-esp.py` builds the volume by hand; with a
+  small image (a few MB, below the 65525-cluster FAT32 threshold) OVMF prints
+  `failed to load Boot0002 "UEFI QEMU HARDDISK": Not Found` and moves on to the next boot
+  option even though the file is there. 70 MB works, which is also what the kernel's own
+  `install esp` writer produces.
 
 ### TCP
 
