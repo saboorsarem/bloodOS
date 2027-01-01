@@ -288,7 +288,11 @@ formats a FAT32 EFI system partition (BPB, FSInfo, two 1024-sector FATs, root cl
 and writes `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt`. The GRUB boot
 stages themselves (`BOOTX64.EFI`, `boot.img`/`core.img`) are still installed by the host
 through `tools/install-disk.sh`; the kernel has no GRUB binaries and no copy of its own
-ELF image to place on the ESP.
+ELF image to place on the ESP. An in-tree PE32+ EFI loader was written and embedded
+(`clang --target=x86_64-unknown-windows` plus `lld-link /subsystem:efi_application`) and the
+installer wrote it with the flat kernel image; OVMF finds the ESP and logs `starting
+Boot0002` but the image does not run (it has no `.reloc` directory), so the attempt was
+reverted and the host tools remain the supported install path.
 
 ### TCP
 
