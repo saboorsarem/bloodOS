@@ -272,6 +272,14 @@ Known limits: contexts are built with 32-byte strides (QEMU models CSZ=1 control
 that way and CSZ=0 hardware agrees), there is no hot-plug or port-change handling, no
 hub traversal and the driver only consumes the six-key boot report.
 
+### USB hot-plug and hubs
+
+PORTSC connect status is checked on every poll: a disconnect disables the slot, a
+reconnect re-enumerates the port with fresh rings. A device whose device descriptor
+reports class 0x09 is treated as a USB hub — its hub descriptor is read, downstream
+ports are powered, their status is polled and a connected port is reset and addressed
+with the hub route string. One hub level and one keyboard are supported.
+
 ### Framebuffer primitives
 
 `fb_rect`, `fb_line` (Bresenham), `fb_text` (the 5×7 font scaled by 1..N) draw into a

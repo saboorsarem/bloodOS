@@ -39,6 +39,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **USB hot-plug and hub support (xHCI):** PORTSC connect polling drops a removed keyboard
+  and re-enumerates a re-plugged one without a reboot (`scripts/run-usb-hotplug-test.sh`),
+  and a USB hub is enumerated, its ports powered, its downstream port status polled and the
+  keyboard behind it addressed through the hub route string
+  (`scripts/run-usb-hub-test.sh`).
+
 - **NVMe active-namespace list:** Identify (CNS=2) at boot enumerates the active namespace
   IDs, prints `[nvme] active namespaces: ...` and uses the first one for all I/O instead
   of a hardcoded namespace 1.
