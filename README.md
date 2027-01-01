@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  **A phased operating-system project written in Blood.**<br>
+  A phased operating-system project written in Blood.<br>
   A pure-Blood userspace CLI and library layer, plus a bootable x86-64 kernel image with
   ring-3 processes, COW fork, a static ELF64 loader, an in-memory VFS and SMP bring-up.
 </p>
