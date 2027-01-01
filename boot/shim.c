@@ -2836,6 +2836,9 @@ static u8 user_pool[POOL_PAGES * PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 static u16 page_refs[POOL_PAGES];
 static u64 page_hint = 0;
 static u8 proc_kstack[SLOT_MAX][THREAD_STACK] __attribute__((aligned(16)));
+/* bytes kept free at the top of every user slot's kernel stack for ring-3
+ * interrupt frames (hardware frame + 9 saved registers, well under 256) */
+#define KSTACK_TOP_RESERVE 512
 
 
 
@@ -3909,6 +3912,9 @@ static void sched_pick(void) {
         tss[cpu_index()].rsp0 = threads[cand].kstack_top;
         load_cr3(threads[cand].cr3);
     } else {
+        /* a kernel thread never enters ring 3: point the TSS at the boot stack
+         * so a stray ring-3 entry cannot land on a recycled slot's stack */
+        tss[cpu_index()].rsp0 = (u64)&ap_stacks[0][8192];
         load_cr3(kernel_cr3);
     }
     bloodos_context_switch(&threads[prev].rsp, threads[cand].rsp);
@@ -4420,6 +4426,14 @@ u64 bloodos_spawn_user(u64 prog) {
         __asm__ volatile("sti");
         return 0;
     }
+    /* let a CPU that is just switching away from this slot finish unwinding */
+    for (u64 spin = 0; spin < 1000000u && slot_running_anywhere(idx); spin++) {
+        __asm__ volatile("pause");
+    }
+    if (slot_running_anywhere(idx)) {
+        __asm__ volatile("sti");
+        return 0;
+    }
     free_user_mem(idx);
     u64 *pml4 = pt_alloc((int)idx);
     u64 *pdpt = pt_alloc((int)idx);
@@ -4466,7 +4480,11 @@ u64 bloodos_spawn_user(u64 prog) {
     t->fds[0].kind = 2; /* stdin */
     t->fds[1].kind = 1; /* stdout */
     t->fds[2].kind = 1; /* stderr */
-    u64 *sp = (u64 *)t->kstack_top;
+    /* The initial frame lives below the top of the kernel stack: a ring-3
+     * interrupt pushes its hardware frame and saved registers into the top
+     * KSTACK_TOP_RESERVE bytes, so it can never overwrite a slot's first frame
+     * while that slot is being recycled. */
+    u64 *sp = (u64 *)(t->kstack_top - KSTACK_TOP_RESERVE);
     *--sp = 0x1B;                                  /* ss: user data (GDT index 3) */
     *--sp = USER_VA_BASE + USER_REGION_SIZE - 16;  /* user rsp */
     *--sp = 0x202;                                 /* rflags: IF=1, preemptible */

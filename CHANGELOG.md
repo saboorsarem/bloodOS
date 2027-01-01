@@ -12,6 +12,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
+- Hardened the slot recycle path for the intermittent `run 2` fault: a user
+  slot's initial kernel frame is now built `KSTACK_TOP_RESERVE` (512) bytes
+  below the stack top, so the frame a ring-3 timer interrupt pushes there can
+  never land on a slot that is being recycled; a kernel thread's TSS `rsp0`
+  points at the boot stack instead of a recycled slot's stack; and a spawn
+  waits briefly for a CPU that is still switching away from the slot it wants.
 - TCP moved from a single global connection to a four-slot socket table with a
   backlog: several sockets can be open at once, an incoming SYN on a listener
   creates a child socket in SYN-RCVD state that `accept` hands out, segments
