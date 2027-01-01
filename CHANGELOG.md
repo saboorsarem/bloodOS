@@ -39,6 +39,10 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **Framebuffer graphics primitives:** 1024×768×32 back buffer, `fb_rect`/`fb_line`/
+  scaled `fb_text` and `fb_flip`; new `fb` shell command draws a demo frame and
+  `scripts/run-kbd-test.sh` asserts the screendump gains ink.
+
 - **e1000 network driver (polled):** PCI scan, BAR0 MMIO, reset, EEPROM MAC, RX/TX
   descriptor rings, MAC filter; `net` and `net arp` shell commands. `scripts/run-qemu.sh`
   asserts the controller line and an ARP reply from QEMU's user-mode gateway 10.0.2.2.

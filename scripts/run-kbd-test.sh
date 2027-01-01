@@ -51,6 +51,10 @@ time.sleep(0.5)
 for key in ["e", "c", "h", "o", "spc", "shift-s", "shift-h", "shift-i", "shift-f", "shift-t", "shift-1", "ret"]:
     s.sendall(("sendkey " + key + "\n").encode())
     time.sleep(0.25)
+time.sleep(1.0)
+for key in ["f", "b", "ret"]:
+    s.sendall(("sendkey " + key + "\n").encode())
+    time.sleep(0.25)
 time.sleep(1.5)
 s.sendall(b"screendump build/kernel/fb.ppm\n")
 time.sleep(1.0)
@@ -89,5 +93,8 @@ ink = sum(1 for i in range(0, len(pixels), 3) if pixels[i : i + 3] != bg)
 if ink < 200:
     print("FAIL: framebuffer console is blank (ink pixels: %d)" % ink, file=sys.stderr)
     sys.exit(1)
-print("ok - framebuffer console rendered %dx%d pixels with %d ink pixels" % (w, h, ink))
+if ink < 20000:
+    print("FAIL: the framebuffer graphics demo did not draw (ink pixels: %d)" % ink, file=sys.stderr)
+    sys.exit(1)
+print("ok - framebuffer console + graphics demo rendered %dx%d pixels with %d ink pixels" % (w, h, ink))
 EOF

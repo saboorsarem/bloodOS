@@ -272,6 +272,16 @@ Known limits: contexts are built with 32-byte strides (QEMU models CSZ=1 control
 that way and CSZ=0 hardware agrees), there is no hot-plug or port-change handling, no
 hub traversal and the driver only consumes the six-key boot report.
 
+### Framebuffer primitives
+
+`fb_rect`, `fb_line` (Bresenham), `fb_text` (the 5×7 font scaled by 1..N) draw into a
+1024×768×32 back buffer (`fb_back`, 3 MiB of .bss) and `fb_flip` copies it to the
+framebuffer; the console keeps drawing straight to the framebuffer so text stays
+immediate. The `fb` shell command draws a demo frame — window chrome from rectangles, a
+diagonal line and two scaled labels — and flips it; `scripts/run-kbd-test.sh` types `fb`
+through the PS/2 keyboard and asserts the screendump gains ink (>20k pixels). There is no
+GPU acceleration, no alpha blending and no window system.
+
 ### e1000 network interface
 
 `net_boot` finds the Intel 82540EM on PCI (class 0x020000), maps BAR0, resets the

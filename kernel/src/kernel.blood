@@ -46,6 +46,7 @@ extern service Console {
     fn net_mac(i: u64) -> u64 = "bloodos_net_mac"
     fn net_arp() -> u64 = "bloodos_net_arp"
     fn net_arp_ip() -> u64 = "bloodos_net_arp_ip"
+    fn fb_demo() -> u64 = "bloodos_fb_demo"
 }
 
 fn out(text: str) needs { Console } {
@@ -959,6 +960,12 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
         vfs_command(line, len, mut vfs)
     } else if same_token(line, t0, "install") {
         install_cmd(line, len)
+    } else if same_token(line, t0, "fb") {
+        if Console.fb_demo() == 1 {
+            out("fb: drew the demo frame\n")
+        } else {
+            out("fb: no framebuffer\n")
+        }
     } else if same_token(line, t0, "net") {
         let sub = token(line, len, 1)
         if same_token(line, sub, "arp") {

@@ -275,6 +275,92 @@ static void fb_putc(char ch) {
     }
 }
 
+/* --- framebuffer primitives with a back buffer ---------------------------- */
+static u32 fb_back[1024 * 768] __attribute__((aligned(16)));
+static u32 fb_back_w = 0, fb_back_h = 0;
+
+static void fb_px(u32 x, u32 y, u32 color) {
+    if (x >= fb_w || y >= fb_h) return;
+    if (fb_back_w == fb_w && fb_h == fb_back_h) {
+        fb_back[y * fb_w + x] = color;
+    } else {
+        volatile u32 *row = (volatile u32 *)(fb_base + (u64)y * fb_pitch);
+        row[x] = color;
+    }
+}
+
+static void fb_rect(u32 x, u32 y, u32 w, u32 h, u32 color) {
+    for (u32 yy = y; yy < y + h; yy++) {
+        u32 xx = x;
+        while (xx < x + w) {
+            fb_px(xx, yy, color);
+            xx++;
+        }
+    }
+}
+
+static void fb_line(u32 x0, u32 y0, u32 x1, u32 y1, u32 color) {
+    int dx = (x1 > x0) ? (int)(x1 - x0) : -(int)(x0 - x1);
+    int dy = (y1 > y0) ? (int)(y1 - y0) : (int)(y0 - y1);
+    int sx = (x0 < x1) ? 1 : -1;
+    int sy = (y0 < y1) ? 1 : -1;
+    int err = dx - dy;
+    u32 x = x0, y = y0;
+    for (;;) {
+        fb_px(x, y, color);
+        if (x == x1 && y == y1) break;
+        int e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; x = (u32)((int)x + sx); }
+        if (e2 < dx) { err += dx; y = (u32)((int)y + sy); }
+    }
+}
+
+/* Scale a string with the built-in 5x7 font: scale 1 is the console size. */
+static void fb_text(u32 x, u32 y, const char *text, u32 scale, u32 color) {
+    for (u32 n = 0; text[n] != 0; n++) {
+        char ch = text[n];
+        if (ch < 32 || ch > 126) continue;
+        const u8 *glyph = fb_font[ch - 32];
+        for (u32 row = 0; row < 7; row++) {
+            u8 bits = glyph[row];
+            for (u32 col = 0; col < 5; col++) {
+                if ((bits & (0x80 >> (col + 1))) != 0) {
+                    fb_rect(x + col * scale, y + row * scale, scale, scale, color);
+                }
+            }
+        }
+        x += 6 * scale;
+    }
+}
+
+static void fb_flip(void) {
+    if (fb_back_w == 0) return;
+    for (u32 y = 0; y < fb_h; y++) {
+        volatile u32 *row = (volatile u32 *)(fb_base + (u64)y * fb_pitch);
+        const u32 *src = fb_back + y * fb_w;
+        for (u32 x = 0; x < fb_w; x++) row[x] = src[x];
+    }
+}
+
+/* Draw a demo frame: window chrome from rectangles, a line and scaled text. */
+u64 bloodos_fb_demo(void) {
+    if (fb_base == 0) return 0;
+    if (fb_w == 1024 && fb_h == 768) {
+        fb_back_w = fb_w;
+        fb_back_h = fb_h;
+    }
+    fb_rect(0, 0, fb_w, fb_h, 0x00101418);
+    fb_rect(80, 60, 560, 340, 0x00202830);
+    fb_rect(80, 60, 560, 36, 0x00B01018);
+    fb_rect(80, 60, 560, 340, 0x00404850);
+    fb_rect(82, 98, 556, 300, 0x00202830);
+    fb_line(100, 380, 620, 120, 0x00E8E8E8);
+    fb_text(104, 70, "bloodOS", 3, 0x00FFFFFF);
+    fb_text(100, 130, "framebuffer demo", 2, 0x00E8E8E8);
+    fb_flip();
+    return 1;
+}
+
 /* Map 2 MiB pages of a device MMIO range into the identity map. The kernel and
  * every user address space carry pdpt[2] and pdpt[3] pointing at fb_pd_table,
  * so anything in the 2-4 GiB window (framebuffer, NVMe BAR0) stays reachable. */
