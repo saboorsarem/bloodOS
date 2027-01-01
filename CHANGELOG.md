@@ -39,6 +39,14 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **TCP listener:** `bloodos_tcp_listen` / `bloodos_tcp_accept` and the `net listen <port>` shell
+  command. An incoming SYN is answered with SYN-ACK, the peer is latched and the connection is
+  accepted; the shell then receives a line and echoes it. `scripts/run-tcp-listen-test.sh` has the
+  host connect through QEMU's user-net `hostfwd` and checks the echo.
+- **ICMP echo and an ARP cache:** `net ping` sends an ICMP echo request and reports the reply,
+  and a fixed 8-entry ARP cache (`net cache`) backs every unicast path so the gateway is resolved
+  once. `scripts/run-net-test.sh` asserts both.
+
 - **TCP client and socket-shaped API:** `bloodos_tcp_socket` / `_connect` / `_send` / `_recv` /
   `_close` do the three-way handshake, one-segment send with retransmission, in-order receive
   with ACKs and a FIN close. The `net tcp <port>` shell command connects to `10.0.2.2:<port>`,

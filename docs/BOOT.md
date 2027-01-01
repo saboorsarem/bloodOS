@@ -303,6 +303,15 @@ FIN. The payload length comes from the IPv4 total length because Ethernet pads s
 `scripts/run-tcp-test.sh` starts a host echo server and forwards it with QEMU's user-net
 `hostfwd`.
 
+### TCP listener, ICMP and the ARP cache
+
+`net listen <port>` puts the TCP code in a listening state: an incoming SYN is answered with
+SYN-ACK, the peer address and port are latched and the final ACK completes the handshake, after
+which the shell receives one line and echoes it. `net ping` sends an ICMP echo request to the
+gateway and prints the reply with its round trip in ticks. An 8-entry ARP cache
+(`net_arp_resolve`) is filled from ARP replies and used by every unicast path; `net cache`
+prints it with a hit counter.
+
 ### USB hot-plug and hubs
 
 PORTSC connect status is checked on every poll: a disconnect disables the slot, a

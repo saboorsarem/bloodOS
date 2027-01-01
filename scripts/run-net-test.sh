@@ -38,6 +38,8 @@ send() {
   send 'net arp'
   send 'net dhcp'
   send 'net udp'
+  send 'net ping'
+  send 'net cache'
   sleep 3
   send 'net'
 ) | timeout -k 5 "$TIMEOUT" "$QEMU" "${BOOT[@]}" -m 256M -cpu max -smp 2 \
@@ -61,6 +63,9 @@ need "[net] dhcp offer "
 need "[net] dhcp ack "
 need "net: dhcp ip 10.0.2.15/255.255.255.0 gw 10.0.2.2 dns 10.0.2.3"
 need "[net] udp: sent "
+need "[icmp] echo reply from 10.0.2.2 after "
+need "net: ping 10.0.2.2 answered"
+need "net: arp cache entries 1"
 if grep -aqF "net: udp round trip ok" "$LOG"; then
   echo "udp: the resolver answered the DNS query"
 else

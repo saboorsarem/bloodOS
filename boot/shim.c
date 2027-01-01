@@ -1805,33 +1805,9 @@ static int net_dhcp_run(void) {
     return 1;
 }
 
-/* Resolve a next hop through ARP so unicast UDP has somewhere to go. */
-static int net_gw_mac_ready(u8 *out_mac) {
-    u8 frame[64];
-    for (u32 i = 0; i < 64; i++) frame[i] = 0;
-    for (u32 i = 0; i < 6; i++) frame[i] = 0xFF;
-    for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
-    frame[12] = 0x08; frame[13] = 0x06;
-    frame[14] = 0x00; frame[15] = 0x01;
-    frame[16] = 0x08; frame[17] = 0x00;
-    frame[18] = 6; frame[19] = 4;
-    frame[20] = 0x00; frame[21] = 0x01;
-    for (u32 i = 0; i < 6; i++) frame[22 + i] = e1000_mac[i];
-    net_put32(frame + 28, net_ip);
-    net_put32(frame + 38, net_gw);
-    if (!net_tx(frame, 60)) return 0;
-    u8 rx[2048];
-    for (u32 spin = 0; spin < 3000000u; spin++) {
-        u32 len = net_rx(rx);
-        if (len >= 42u && rx[12] == 0x08u && rx[13] == 0x06u && rx[20] == 0 && rx[21] == 2) {
-            if (net_ip4(rx + 28) == net_gw) {
-                for (u32 i = 0; i < 6; i++) out_mac[i] = rx[22 + i];
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
+/* Resolve the gateway through the ARP cache (filling it on a miss). */
+static int net_arp_resolve(u32 ip, u8 *out_mac);
+static int net_gw_mac_ready(u8 *out_mac) { return net_arp_resolve(net_gw, out_mac); }
 
 /* Send a DNS A query for example.com to the DHCP resolver and wait for the
  * reply: one UDP datagram out, one UDP datagram back. Returns the reply size. */
@@ -1976,8 +1952,21 @@ static u32 tcp_poll_seg(void) {
     u32 ihl = (u32)(ip[0] & 0x0Fu) * 4u;
     if (ihl < 20u || 14u + ihl + 20u > len) return 0;
     u8 *tcp = ip + ihl;
-    if ((u16)((tcp[0] << 8) | tcp[1]) != tcp_rport) return 0;
     if ((u16)((tcp[2] << 8) | tcp[3]) != tcp_lport) return 0;
+    if (tcp_state == 4) {
+        /* listening: a SYN opens the connection */
+        if (((u32)tcp[13] & (TCP_SYN | TCP_ACK | TCP_RST)) != TCP_SYN) return 0;
+        tcp_rport = (u16)((tcp[0] << 8) | tcp[1]);
+        tcp_peer = net_ip4(ip + 12);
+        for (u32 i = 0; i < 6; i++) tcp_mac[i] = rx[6 + i];
+        tcp_rcv = net_ip4(tcp + 4) + 1u;
+        tcp_snd = 0x30000000u + (u32)(timer_ticks * 2654435761u);
+        tcp_state = 5;
+        tcp_send_seg(TCP_SYN | TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
+        tcp_snd += 1u;
+        return (u32)tcp[13] + 1u;
+    }
+    if ((u16)((tcp[0] << 8) | tcp[1]) != tcp_rport) return 0;
     u32 thl = (u32)(tcp[12] >> 4) * 4u;
     if (thl < 20u || 14u + ihl + thl > len) return 0;
     u32 seq = net_ip4(tcp + 4);
@@ -1989,6 +1978,7 @@ static u32 tcp_poll_seg(void) {
     u32 plen = ip_total - ihl - thl;
     if (plen > len - (14u + ihl + thl)) plen = len - (14u + ihl + thl);
     if (((u32)tcp[13] & TCP_SYN) != 0) tcp_rcv = seq + 1u;      /* SYN consumes one sequence number */
+    if (tcp_state == 5 && ((u32)tcp[13] & TCP_ACK) != 0 && ack == tcp_snd) tcp_state = 2;
     if (plen > 0 && ((u32)tcp[13] & (TCP_SYN | TCP_RST)) == 0) {
         if (seq == tcp_rcv) {
             u32 room = sizeof(tcp_rx) - tcp_rx_len;
@@ -2015,6 +2005,185 @@ u64 bloodos_tcp_socket(void) {
     tcp_state = 0;
     tcp_retransmits = 0;
     return (u64)tcp_lport;
+}
+
+/* tcp_listen(port): wait for a peer to open a connection on this port. */
+
+/* --- ARP cache and ICMP echo -------------------------------------------- */
+/* A tiny fixed table caches resolved next hops so unicast traffic does not
+ * re-ARP on every packet; net_arp_resolve fills it. ICMP echo sends a request
+ * and waits for the matching reply, which is the ping QEMU's user-mode network
+ * answers for its gateway. */
+
+static int net_arp_resolve(u32 ip, u8 *out_mac);
+
+#define ARP_CACHE_N 8
+static u32 arp_cache_ip[ARP_CACHE_N];
+static u8 arp_cache_mac[ARP_CACHE_N][6];
+static u32 arp_cache_count = 0;
+static u64 arp_cache_hits = 0;
+
+static void arp_cache_add(u32 ip, const u8 *mac) {
+    for (u32 i = 0; i < arp_cache_count; i++) {
+        if (arp_cache_ip[i] == ip) {
+            for (u32 k = 0; k < 6; k++) arp_cache_mac[i][k] = mac[k];
+            return;
+        }
+    }
+    if (arp_cache_count < ARP_CACHE_N) {
+        arp_cache_ip[arp_cache_count] = ip;
+        for (u32 k = 0; k < 6; k++) arp_cache_mac[arp_cache_count][k] = mac[k];
+        arp_cache_count++;
+    }
+}
+
+static int arp_cache_lookup(u32 ip, u8 *out_mac) {
+    for (u32 i = 0; i < arp_cache_count; i++) {
+        if (arp_cache_ip[i] == ip) {
+            for (u32 k = 0; k < 6; k++) out_mac[k] = arp_cache_mac[i][k];
+            arp_cache_hits++;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ARP for any IPv4 address, filling the cache from the reply. */
+static int net_arp_resolve(u32 ip, u8 *out_mac) {
+    if (arp_cache_lookup(ip, out_mac)) return 1;
+    u8 frame[64];
+    for (u32 i = 0; i < 64; i++) frame[i] = 0;
+    for (u32 i = 0; i < 6; i++) frame[i] = 0xFF;
+    for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
+    frame[12] = 0x08; frame[13] = 0x06;
+    frame[14] = 0x00; frame[15] = 0x01;
+    frame[16] = 0x08; frame[17] = 0x00;
+    frame[18] = 6; frame[19] = 4;
+    frame[20] = 0x00; frame[21] = 0x01;
+    for (u32 i = 0; i < 6; i++) frame[22 + i] = e1000_mac[i];
+    net_put32(frame + 28, net_ip);
+    net_put32(frame + 38, ip);
+    if (!net_tx(frame, 60)) return 0;
+    u8 rx[2048];
+    for (u32 spin = 0; spin < 4000000u; spin++) {
+        u32 len = net_rx(rx);
+        if (len >= 42u && rx[12] == 0x08u && rx[13] == 0x06u && rx[20] == 0 && rx[21] == 2) {
+            u32 sip = net_ip4(rx + 28);
+            u8 mac[6];
+            for (u32 i = 0; i < 6; i++) mac[i] = rx[22 + i];
+            arp_cache_add(sip, mac);
+            if (sip == ip) {
+                for (u32 i = 0; i < 6; i++) out_mac[i] = mac[i];
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+u64 bloodos_arp_cache_count(void) { return (u64)arp_cache_count; }
+u64 bloodos_arp_cache_ip(u64 i) { return i < arp_cache_count ? (u64)arp_cache_ip[i] : 0; }
+u64 bloodos_arp_cache_mac(u64 i, u64 k) {
+    return (i < arp_cache_count && k < 6) ? (u64)arp_cache_mac[i][k] : 0;
+}
+u64 bloodos_arp_cache_hits(void) { return arp_cache_hits; }
+
+/* ICMP echo request to `ip`, waiting up to `ticks` for the reply. */
+static int net_icmp_ping(u32 ip) {
+    if (!e1000_online) return 0;
+    u8 mac[6];
+    if (!net_arp_resolve(ip, mac)) {
+        net_puts("[icmp] no ARP answer for ");
+        net_ip_text(ip);
+        net_puts("\n");
+        return 0;
+    }
+    u8 frame[128];
+    for (u32 i = 0; i < 128; i++) frame[i] = 0;
+    for (u32 i = 0; i < 6; i++) frame[i] = mac[i];
+    for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
+    frame[12] = 0x08;
+    frame[13] = 0x00;
+    u16 id = (u16)(0x5100u + (net_ident++ & 0x3Fu));
+    u8 *ip4 = frame + 14;
+    ip4[0] = 0x45;
+    net_put16(ip4 + 2, 20u + 8u + 16u);
+    net_put16(ip4 + 4, net_ident++);
+    net_put16(ip4 + 6, 0);
+    ip4[8] = 64;
+    ip4[9] = 1;                       /* ICMP */
+    net_put32(ip4 + 12, net_ip);
+    net_put32(ip4 + 16, ip);
+    net_put16(ip4 + 10, (u32)(~net_sum(ip4, 20, 0) & 0xFFFFu));
+    u8 *icmp = ip4 + 20;
+    icmp[0] = 8;                      /* echo request */
+    icmp[1] = 0;
+    net_put16(icmp + 4, id);
+    net_put16(icmp + 6, 1);
+    const char *tag = "bloodOS ping";
+    for (u32 i = 0; i < 12; i++) icmp[8 + i] = (u8)tag[i];
+    net_put16(icmp + 2, (u32)(~net_sum(icmp, 24u, 0) & 0xFFFFu));
+    u64 start = timer_ticks;
+    if (!net_tx(frame, 14u + 20u + 24u)) return 0;
+    u8 rx[2048];
+    for (u32 spin = 0; spin < 6000000u; spin++) {
+        u32 len = net_rx(rx);
+        if (len < 42u) continue;
+        if (rx[12] != 0x08u || rx[13] != 0x00u) continue;
+        u8 *p = rx + 14;
+        if (p[9] != 1u || (p[0] >> 4) != 4u) continue;
+        u32 ihl = (u32)(p[0] & 0x0Fu) * 4u;
+        if (14u + ihl + 8u > len) continue;
+        u8 *ic = p + ihl;
+        if (ic[0] != 0u || ic[1] != 0u) continue;                 /* echo reply */
+        if ((u16)((ic[4] << 8) | ic[5]) != id) continue;
+        net_puts("[icmp] echo reply from ");
+        net_ip_text(net_ip4(p + 12));
+        net_puts(" after ");
+        { char nb[8]; u32 t = 0; u64 v = timer_ticks - start + 1;
+          while (v > 0) { nb[t++] = (char)('0' + (v % 10u)); v /= 10u; }
+          char ob[8]; for (u32 i = 0; i < t; i++) ob[i] = nb[t - 1 - i]; ob[t] = 0; net_puts(ob); }
+        net_puts(" ticks\n");
+        return 1;
+    }
+    net_puts("[icmp] no echo reply from ");
+    net_ip_text(ip);
+    net_puts("\n");
+    return 0;
+}
+
+u64 bloodos_net_ping(u64 ip) { return (u64)net_icmp_ping((u32)ip); }
+
+u64 bloodos_tcp_listen(u64 port) {
+    if (!e1000_online || port == 0 || port > 65535u) return 0;
+    if (!net_gw_mac_ready(tcp_mac)) {
+        net_puts("[tcp] no ARP answer for the gateway\n");
+        return 0;
+    }
+    tcp_lport = (u16)port;
+    tcp_rport = 0;
+    tcp_peer = 0;
+    tcp_snd = 0x30000000u + (u32)(timer_ticks * 2654435761u);
+    tcp_rcv = 0;
+    tcp_rx_len = 0;
+    tcp_state = 4;
+    return 1;
+}
+
+/* tcp_accept(ticks): complete a handshake started by an incoming SYN. */
+u64 bloodos_tcp_accept(u64 ticks) {
+    if (tcp_state != 4 && tcp_state != 5) return 0;
+    u64 start = timer_ticks;
+    while (timer_ticks - start < ticks) {
+        tcp_poll_seg();
+        if (tcp_state == 2) {
+            net_puts("[tcp] accepted a connection from ");
+            net_ip_text(tcp_peer);
+            net_puts("\n");
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* tcp_connect(ip, port): SYN, wait for SYN-ACK (retransmitting), send ACK. */

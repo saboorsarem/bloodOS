@@ -58,6 +58,13 @@ extern service Console {
     fn tcp_recv(ticks: u64) -> u64 = "bloodos_tcp_recv"
     fn tcp_recv_byte(i: u64) -> u64 = "bloodos_tcp_recv_byte"
     fn tcp_close() -> u64 = "bloodos_tcp_close"
+    fn tcp_listen(port: u64) -> u64 = "bloodos_tcp_listen"
+    fn net_ping(ip: u64) -> u64 = "bloodos_net_ping"
+    fn arp_cache_count() -> u64 = "bloodos_arp_cache_count"
+    fn arp_cache_ip(i: u64) -> u64 = "bloodos_arp_cache_ip"
+    fn arp_cache_mac(i: u64, k: u64) -> u64 = "bloodos_arp_cache_mac"
+    fn arp_cache_hits() -> u64 = "bloodos_arp_cache_hits"
+    fn tcp_accept(ticks: u64) -> u64 = "bloodos_tcp_accept"
     fn fb_demo() -> u64 = "bloodos_fb_demo"
 }
 
@@ -1253,6 +1260,77 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
                 out("\n")
             } else {
                 out("net: dhcp failed\n")
+            }
+        } else if same_token(line, sub, "ping") {
+            if Console.net_ping(0x0a000202) == 1 {
+                out("net: ping 10.0.2.2 answered\n")
+            } else {
+                out("net: ping 10.0.2.2 failed\n")
+            }
+        } else if same_token(line, sub, "cache") {
+            out("net: arp cache entries ")
+            out_u64(Console.arp_cache_count())
+            out(" hits ")
+            out_u64(Console.arp_cache_hits())
+            out("\n")
+            let i: u64 = 0
+            while i < Console.arp_cache_count() {
+                out("  ")
+                out_ip(Console.arp_cache_ip(i))
+                out(" -> ")
+                let k: u64 = 0
+                while k < 6 {
+                    out_hex8(Console.arp_cache_mac(i, k))
+                    if k < 5 {
+                        out(":")
+                    }
+                    k += 1
+                }
+                out("\n")
+                i += 1
+            }
+        } else if same_token(line, sub, "listen") {
+            let port = parse_u64(token_buff(line, len, 2))
+            if port == 0 || port > 65535 {
+                out("usage: net listen <port>   wait for one connection, echo what arrives\n")
+            } else {
+                if Console.tcp_listen(port) == 0 {
+                    out("net: tcp listen failed\n")
+                } else {
+                    out("net: tcp listening on port ")
+                    out_u64(port)
+                    out("\n")
+                    if Console.tcp_accept(1500) == 0 {
+                        out("net: tcp no connection\n")
+                    } else {
+                        let n = Console.tcp_recv(300)
+                        if n > 0 {
+                            let buf: [u8; 64] = [0; 64]
+                            let m = n
+                            if m > 64 {
+                                m = 64
+                            }
+                            let i: u64 = 0
+                            while i < m {
+                                buf[i] = Console.tcp_recv_byte(i).to_u8()
+                                i += 1
+                            }
+                            out("net: tcp received ")
+                            out_u64(n)
+                            out(" bytes: ")
+                            let _ = Console.write(buf[0..m])
+                            out("\n")
+                            let echo = Console.tcp_send(buf[0..m])
+                            out("net: tcp echoed ")
+                            out_u64(echo)
+                            out(" bytes\n")
+                        } else {
+                            out("net: tcp nothing received\n")
+                        }
+                        let _ = Console.tcp_close()
+                        out("net: tcp closed\n")
+                    }
+                }
             }
         } else if same_token(line, sub, "tcp") {
             let port = parse_u64(token_buff(line, len, 2))

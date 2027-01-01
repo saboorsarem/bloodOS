@@ -197,9 +197,11 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   (`scripts/run-usb-kbd-test.sh`, `scripts/run-usb-hotplug-test.sh`, `scripts/run-usb-hub-test.sh`).
 - Framebuffer graphics primitives: a 1024×768×32 back buffer with `fb_rect`, Bresenham
   `fb_line`, scaled text and `fb_flip` (`scripts/run-kbd-test.sh`); no GPU acceleration.
-- Networking: polled e1000 with ARP, IPv4, UDP, a DHCP client (`net dhcp`, `net udp`,
-  `scripts/run-net-test.sh`) and a single-connection TCP client (`net tcp`, `scripts/run-tcp-test.sh`).
-  TCP servers, ICMP and interrupt-driven RX are not started.
+- Networking: polled e1000 with an ARP cache, IPv4, UDP, a DHCP client (`net dhcp`, `net udp`),
+  ICMP echo (`net ping`), a single-connection TCP client (`net tcp`) and a TCP listener
+  (`net listen`) — `scripts/run-net-test.sh`, `scripts/run-tcp-test.sh` and
+  `scripts/run-tcp-listen-test.sh`. Multiple sockets, OOO reassembly and interrupt-driven RX are
+  not started.
 - In-kernel installer: `install list`, `install bofs <0|1>` and `install esp <0|1>` (a FAT32
   writer that lays down `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt`). The
   GRUB stages themselves are still installed by `tools/install-disk.sh`; see GAP_ANALYSIS.md.
