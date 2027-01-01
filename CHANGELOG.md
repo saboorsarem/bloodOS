@@ -40,6 +40,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Documentation
 
+- Rewrote `README.md` for visitors: a "Why bloodOS?" comparison of the two
+  artifacts, an architecture diagram (`docs/assets/architecture.svg`), a scannable
+  kernel capability table with proof commands, subsystem shell commands, updated
+  repository layout, CI test matrix, documentation index, and corrected
+  limitations (NVMe/BOFS storage, AP user slots, networking, USB and framebuffer).
+
 - Added a QEMU kernel-shell screenshot (`docs/screenshots/kernel-shell.png`) to the
   Kernel shell section of `README.md` and all 23 localized READMEs.
 - Added a refined logo suite under `assets/`: a sculpted droplet/power-symbol mark

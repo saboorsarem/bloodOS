@@ -14,9 +14,10 @@
 </p>
 
 <p align="center">
-  A phased operating-system project written in Blood.<br>
+  <strong>A phased operating-system project written in Blood.</strong><br>
   A pure-Blood userspace CLI and library layer, plus a bootable x86-64 kernel image with
-  ring-3 processes, COW fork, a static ELF64 loader, an in-memory VFS and SMP bring-up.
+  ring-3 processes, COW fork, a static ELF64 loader, an in-memory VFS, SMP bring-up,
+  keyboard, framebuffer, network and storage drivers.
 </p>
 
 <p align="center">
@@ -31,22 +32,46 @@
   <a href="https://x.com/saborsarem"><img src="assets/badges/x-follow.svg" alt="Follow me on X"></a>
 </p>
 
-> **Project status: experimental (`0.1.0`, no tagged release yet).** `main` carries active
+> [!WARNING]
+> **Project status — experimental (`0.1.0`, no tagged release yet).** `main` carries active
 > kernel bring-up and the Phase 1 userspace core. The kernel boots in QEMU and passes a
-> scripted CI boot test, but it is **not yet a usable operating system**: the scheduler runs
-> one run queue on the BSP, storage is volatile, the ELF loader handles static `ET_EXEC`
-> images only, and kernel faults panic. See [Limitations](#limitations) and
-> [GAP_ANALYSIS.md](GAP_ANALYSIS.md).
+> scripted CI boot suite, but it is **not yet a general-purpose operating system**: there is no
+> Linux ABI, the scheduler and memory model are deliberately simple, and kernel faults panic.
+> See [Limitations](#limitations) and [GAP_ANALYSIS.md](GAP_ANALYSIS.md).
+
+## Why bloodOS?
+
+bloodOS asks a concrete question: **how much of an operating system can be written in Blood
+without hiding the hardware boundary?** It answers with two separate artifacts in one repository:
+
+| | Userspace CLI (`bloodos`) | Bootable kernel (`kernel.elf` / `bloodos.iso`) |
+|---|---|---|
+| **What it is** | A normal host process that reports `kernel none` | A real x86-64 kernel that boots from a GRUB multiboot ISO in QEMU |
+| **Written in** | Pure Blood 0.0.30 — zero dependencies, no FFI | Blood kernel policy plus a minimal assembly/C hardware boundary (`boot/`) |
+| **What it proves** | 48 VM tests and a shell integration suite | Ring 3, syscalls, COW fork, static ELF64, VFS, SMP, keyboard, framebuffer, e1000 network, NVMe, BOFS disks, installer |
+| **How to try it** | `bloodos -c 'env \| grep PATH \| count'` | `bash tools/build-iso.sh && bash scripts/run-qemu.sh` |
+| **Verified by** | [Linux CI](.github/workflows/linux.yml) | [Kernel CI](.github/workflows/kernel.yml) — QEMU boots the image on every push |
+
+- **A real kernel, not a mock.** The `Kernel` workflow builds `kernel.elf` and `bloodos.iso`,
+  boots them in QEMU with `-smp 2`, and asserts the scripted session across BIOS and UEFI.
+- **Blood stays in charge of policy.** Shell, command dispatch, VFS, scheduler, process and
+  memory decisions are Blood source. Only the hardware boundary is assembly/C, kept small and
+  explicit through the FFI symbol list in `kernel/package.blood`.
+- **Honest about limits.** Every gap is tracked in [GAP_ANALYSIS.md](GAP_ANALYSIS.md) and
+  [docs/BUGS.md](docs/BUGS.md) instead of being papered over.
 
 ## Contents
 
+- [Why bloodOS?](#why-bloodos)
 - [Overview](#overview)
+- [Architecture](#architecture)
 - [Current capabilities](#current-capabilities)
 - [Quick start](#quick-start)
 - [Kernel shell](#kernel-shell)
 - [CLI reference](#cli-reference)
 - [Repository layout](#repository-layout)
 - [Testing and CI](#testing-and-ci)
+- [Documentation](#documentation)
 - [Roadmap](#roadmap)
 - [Limitations](#limitations)
 - [Contributing](#contributing)
@@ -58,21 +83,41 @@ bloodOS is an attempt to build an operating system in [Blood](https://github.com
 0.0.30 while being explicit about what the toolchain can and cannot express. The repository is
 organized in phases, each with a checkable exit criterion:
 
-1. **Userspace baseline (`src/`)** — a working `bloodos` CLI, library modules and 48 VM tests.
-   This code is pure Blood, has zero external dependencies and uses no FFI.
+1. **Userspace baseline (`src/`)** — a working `bloodos` CLI, 14 library modules and 48 VM
+   tests. This code is pure Blood, has zero external dependencies and uses no FFI.
 2. **Userspace core and prototypes (`src/`)** — an in-memory VFS, process table, host-fact
    layer, shell/pipeline engine, plus testable prototypes of kernel-shaped data structures
    (first-fit allocator, ring buffer, round-robin scheduler, syscall dispatch table).
 3. **Bootable kernel bring-up (`boot/`, `kernel/`, `user/`)** — a real x86-64 kernel image that
    boots under QEMU through a GRUB multiboot ISO. Kernel policy — serial shell, command
-   dispatch, in-memory VFS and thread decisions — is Blood. The hardware boundary (boot stub,
-   descriptor tables, exception/timer stubs, context switch and runtime shim) is deliberately
-   small assembly/C because Blood 0.0.30 has no freestanding target, inline assembly or
-   volatile raw-memory access.
+   dispatch, in-memory VFS, thread and scheduler decisions, network and storage control flow —
+   is Blood. The hardware boundary (boot stub, descriptor tables, exception/timer stubs,
+   context switch, drivers and runtime shim) is deliberately small assembly/C because Blood
+   0.0.30 has no freestanding target, inline assembly or volatile raw-memory access.
 
 The project keeps two things separate: the **userspace `bloodos` CLI** is a normal host process
 and reports `kernel none`; the **kernel image** is a separate artifact built from `kernel/` and
 `boot/`.
+
+## Architecture
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="bloodOS architecture: userspace CLI and bootable x86-64 kernel image, verified by Linux CI and Kernel CI" width="100%">
+</p>
+
+<p align="center">
+  <sub>One repository, two artifacts — the host-side <code>bloodos</code> CLI and the bootable x86-64 kernel image.</sub>
+</p>
+
+- **`src/` — userspace CLI and library.** Runs on Linux, macOS and Windows as an ordinary host
+  process. Pure Blood, no FFI, no external packages.
+- **`boot/` — hardware boundary.** Multiboot entry and long-mode trampoline, AP trampoline,
+  IDT/PIC/PIT, paging, syscall entry, context switch, serial, framebuffer, keyboard, xHCI,
+  e1000, NVMe/ATA and the minimal C library surface the Blood runtime links against.
+- **`kernel/` — Blood kernel policy.** Entry, serial shell, command dispatch, in-memory VFS,
+  scheduler policy, thread and process decisions, network/storage control flow.
+- **`user/` — ring-3 programs.** A static ELF64 `init` assembled into the kernel image and
+  loaded by `exec` (`run 12`).
 
 ## Current capabilities
 
@@ -89,61 +134,23 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 
 ### Bootable x86-64 kernel
 
-- **Boot and shell** — GRUB multiboot ISO → 32→64-bit long-mode trampoline → Blood kernel entry;
-  COM1 serial shell with in-kernel command dispatch.
-- **USB keyboard (xHCI)** — the kernel brings the xHCI controller up itself, enumerates an
-  attached HID keyboard in boot protocol and decodes its reports into the shell's input ring;
-  `scripts/run-usb-kbd-test.sh` proves it with QEMU's `qemu-xhci` + `usb-kbd`.
-- **Framebuffer graphics primitives** — a 1024×768×32 back buffer with `fb_rect`, Bresenham
-  `fb_line`, scaled text from the built-in 5×7 font and `fb_flip`; the `fb` shell command
-  draws a demo frame that `scripts/run-kbd-test.sh` checks from a screendump. No GPU
-  acceleration or window system.
-- **Framebuffer console and PS/2 keyboard** — the kernel takes the linear framebuffer from the
-  multiboot info (GRUB/UEFI) or programs Bochs VBE for 1024×768×32, and mirrors the whole
-  console onto it through a built-in 5×7 font; IRQ1 on vector 0x21 decodes PS/2 scancodes into
-  the shell's input ring, so `help` can be typed on a real keyboard. COM1 stays the primary console.
-- **e1000 network stack** — polled RX/TX rings and EEPROM MAC, an ARP cache (`net arp`,
-  `net cache`), IPv4 + UDP, a DHCP client (`net dhcp`), a UDP DNS round trip (`net udp`),
-  ICMP echo (`net ping`), a TCP client (`net tcp <port>`) and a TCP listener
-  (`net listen <port>`) against QEMU's user-mode network.
-- **NVMe storage** — a polled NVMe driver (PCI scan, BAR0 MMIO, admin queue pair, one IO
-  queue pair) serves the block layer: NVM read and NVM write, so BOFS mount/read/write work on
-  an NVMe namespace; the driver enumerates the active namespace list (Identify CNS=2) and uses
-  the first one. `scripts/run-nvme-test.sh` proves it against an emulated controller.
-- **Installer** — `tools/install-disk.sh` partitions a disk, creates a BOFS volume with the
-  kernel and files, installs GRUB for UEFI and legacy BIOS, and prints the dd/Rufus steps;
-  `scripts/run-install-test.sh` boots the result.
-- **Partitioned BOFS disks** — `tools/make-bofs-disk.sh` builds an MBR-partitioned image whose
-  BOFS partition (type 0x99 at LBA 2048) carries the kernel image and extra files; the kernel
-  mounts the first partition that starts with the BOFS magic. `scripts/run-bofs-disk-test.sh`
-  covers it.
-- **Timer and preemptive scheduler** — PIT at 100 Hz on IDT vector 32; round-robin scheduling
-  every 5 ticks across kernel threads and ring-3 processes.
-- **Exceptions and fault isolation** — IDT vectors 0–31 print vector, name, error code and RIP
-  (plus CR2 for `#PF`) before halting; user-mode faults kill the offending process (`status
-  139`) and return control to the shell.
-- **Ring-3 processes** — per-process page tables with supervisor-only kernel mappings, a
-  dedicated user region at `0x40000000`, TSS stack switching, preemptible user slots and
-  per-process capability masks (`console`, `vfs`, `ticks`) with fixed quotas.
-- **Syscalls** — both `int 0x80` and `syscall`/`sysret` (with `swapgs` per-CPU GS state):
-  `write`, `exit`, `ticks`, `read`, `open` (including `O_CREAT`), `close`, `fork`, `exec`,
-  `yield`, `wait`, `readdir`, `unlink`.
-- **Copy-on-write `fork`** — 4 KiB page tables over a refcounted 16 MiB page pool; writes to
-  shared pages trap and copy; page tables and pages are reclaimed on exit (`churn 30`).
-- **Static ELF64 loader** — `exec` loads `ET_EXEC` images from the hosted VFS with `argc`,
-  `argv` and `envp`; `user/init.S` is assembled into a real static `init.elf` at build time.
-- **In-memory VFS and user FDs** — the Blood shell's VFS is directory-aware (parents are
-  validated on create/write), enforces a configurable byte quota (`vfs quota <bytes>`) and reports
-  used/cap bytes in `vfs list`; it publishes files to a hosted table (12 files × 8 KiB) where user
-  `open`/`read`/`write`/`readdir`/`unlink` operate, and the shell's `vfs read`/`vfs list` see
-  user-created files.
-- **SMP bring-up** — ACPI MADT parsing, x2APIC enablement, INIT-SIPI-SIPI AP startup through
-  `boot/ap_trampoline.S`, per-CPU state and TLB shootdown IPIs (vector `0x81`); spinlocks guard
-  the page pool, page-table pool and hosted VFS table. APs run their own LAPIC timers and keep
-  independent per-CPU tick counts, but the scheduler run queue remains on the BSP.
-- **CI-verified boot** — the `Kernel` workflow builds the kernel and ISO, boots it in QEMU with
-  `-smp 2` and asserts the scripted session (ring-3 demos, fork/exec/ELF, COW, FD surface,
-  VFS round-trip, churn, SMP online/IPIs, panic path).
+| Area | What works | Try it / proof |
+|---|---|---|
+| **Boot & shell** | GRUB multiboot ISO → 32→64-bit long-mode trampoline → Blood kernel entry; COM1 serial shell with in-kernel command dispatch; BIOS and UEFI/OVMF boot | `scripts/run-qemu.sh`, `scripts/boot-uefi-qemu.sh` |
+| **Timer & scheduler** | PIT at 100 Hz on IDT vector 32; round-robin every 5 ticks across kernel threads and ring-3 processes | `ticks`, `ps`, `spawn` |
+| **Exceptions & fault isolation** | IDT vectors 0–31 print vector, name, error code and RIP (plus CR2 for `#PF`) before halting; user-mode faults kill the offending process and return to the shell | `run 1`, `panic` |
+| **Ring-3 processes** | Per-process page tables with supervisor-only kernel mappings, user region at `0x40000000`, TSS stack switching, preemptible slots, capability masks (`console`, `vfs`, `ticks`) and fixed quotas | `run 0`, `run 4`, `run 5` |
+| **Syscalls** | `int 0x80` and `syscall`/`sysret` with `swapgs` per-CPU GS state: `write`, `exit`, `ticks`, `read`, `open` (with `O_CREAT`), `close`, `fork`, `exec`, `yield`, `wait`, `readdir`, `unlink` | `run 9`, `run 10` |
+| **Copy-on-write `fork`** | 4 KiB page tables over a refcounted 16 MiB page pool; writes to shared pages trap and copy; page tables and pages are reclaimed on exit | `run 13`, `churn 30` |
+| **Static ELF64 loader** | `exec` loads `ET_EXEC` images with `argc`, `argv` and `envp`; `user/init.S` is assembled into a real static `init.elf` at build time | `run 12` |
+| **In-memory VFS & FDs** | Directory-aware shell VFS with a configurable byte quota (`vfs quota`); hosted table (12 × 8 KiB) for user `open`/`read`/`write`/`readdir`/`unlink` | `vfs`, `run 11` |
+| **SMP bring-up** | ACPI MADT parsing, x2APIC enablement, INIT-SIPI-SIPI AP startup, per-CPU state, TLB shootdown IPIs; APs run their own LAPIC timers and can run user slots | `cpus`, `work N`, `runap N`, `balance` |
+| **PS/2 & USB keyboards** | IRQ1 PS/2 scancode decoding; xHCI boot-protocol HID keyboards with hot-plug and hub support | `scripts/run-kbd-test.sh`, `run-usb-kbd-test.sh`, `run-usb-hotplug-test.sh`, `run-usb-hub-test.sh` |
+| **Framebuffer console & graphics** | Linear framebuffer from multiboot or Bochs VBE at 1024×768×32, built-in 5×7 font, rectangle, Bresenham line, scaled text and flip primitives | `fb`, `scripts/run-kbd-test.sh` |
+| **e1000 network stack** | Polled RX/TX rings, EEPROM MAC, ARP cache, IPv4 + UDP, DHCP client, DNS round trip, ICMP echo, TCP client and listener with backlog and multiple sockets | `net dhcp`, `net ping`, `net tcp <port>`, `net listen <port>`; `scripts/run-net-test.sh`, `run-tcp-*.sh` |
+| **NVMe storage** | Polled NVMe driver: PCI scan, BAR0 MMIO, admin and IO queue pairs, namespace list, NVM read/write feeding the block layer | `nvme`; `scripts/run-nvme-test.sh` |
+| **BOFS disks & installer** | MBR-partitioned BOFS image (type `0x99` at LBA 2048) with kernel and files; installer partitions a disk, creates BOFS, installs GRUB for UEFI and legacy BIOS | `tools/make-bofs-disk.sh`, `tools/install-disk.sh`; `scripts/run-bofs-disk-test.sh`, `run-install-test.sh` |
+| **CI-verified boot** | The `Kernel` workflow builds the kernel and ISO, boots QEMU on BIOS and UEFI and asserts the scripted session | `.github/workflows/kernel.yml` |
 
 ### Status at a glance
 
@@ -152,7 +159,7 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 | Version | `0.1.0` (experimental; no tagged release yet) |
 | Userspace CLI | Pure Blood 0.0.30, zero dependencies, 48 VM tests |
 | Kernel image | Bootable x86-64 `kernel.elf` / GRUB ISO; Blood kernel + minimal boot boundary |
-| Kernel CI | Check, lint, build, ISO, scripted QEMU boot (`-smp 2`) |
+| Kernel CI | Check, lint, build, ISO, QEMU boots: BIOS/UEFI, PS/2 & USB keyboard, e1000 network, NVMe/BOFS, installer |
 | License | MIT (original code only — see [License](#license)) |
 
 ## Quick start
@@ -162,7 +169,7 @@ and reports `kernel none`; the **kernel image** is a separate artifact built fro
 - **Blood 0.0.30** (pinned in `package.blood` and `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) for native linking and kernel assembly
 - **For the kernel image:** QEMU (`qemu-system-x86_64`) and, for the ISO, `grub-mkrescue`
-  (`grub-pc-bin`, `xorriso`, `mtools`)
+  (`grub-pc-bin`, `xorriso`, `mtools`); `ovmf` for the UEFI boot test
 
 Install Blood 0.0.30:
 
@@ -172,7 +179,7 @@ sh /tmp/install.sh --version 0.0.30
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-### Build and run the userspace CLI
+### 1. Try the userspace CLI
 
 ```sh
 git clone https://github.com/saboorsarem/bloodOS.git
@@ -198,7 +205,7 @@ toolchain     Blood 0.0.30
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
 
-### Build and boot the kernel
+### 2. Build and boot the kernel
 
 ```sh
 bash tools/build-kernel.sh          # Blood kernel + boot stub + shim -> build/kernel/kernel.elf
@@ -251,6 +258,23 @@ The kernel shell reads lines from COM1. Run `help` for the full command list.
 | `panic` | Trigger `#UD` and the kernel panic path (used by the boot test). |
 | `halt` | Stop the kernel through the QEMU debug-exit device. |
 
+**Subsystem commands**
+
+| Command | Description |
+|---|---|
+| `fb` | Draw a demo frame into the framebuffer console using the software primitives. |
+| `net arp` / `net cache` | Populate or print the ARP cache entries and hit counts. |
+| `net dhcp` | Run the DHCP client and print IP, mask, gateway and DNS. |
+| `net udp` | UDP DNS round trip against QEMU's user-mode network. |
+| `net ping` | ICMP echo to `10.0.2.2`. |
+| `net tcp <port>` / `net listen <port>` | TCP client / single-connection listener. |
+| `net multi` / `net backlog` | Multi-socket and listen-backlog checks. |
+| `nvme` | NVMe interrupt count and IO queue status. |
+| `disk` / `fs` / `install` | Block-device read, BOFS volume mount/list/read/write, and in-kernel installer (`install list`, `install esp`, `install bofs`). |
+| `probe` | Kernel-fault probe recovery check. |
+| `work N` / `ready` / `balance` / `runap N` | Queue work on APs, check AP readiness, balance slots and run a user program on an AP. |
+| `heap` | Kernel bump-heap usage. |
+
 ### `run N` demo programs
 
 | N | Demo | What it exercises |
@@ -273,6 +297,14 @@ The kernel shell reads lines from COM1. Run `help` for the full command list.
 ## CLI reference
 
 `bloodos <command> [args...]` runs as a normal process on the host.
+
+```sh
+./bloodos version
+./bloodos info
+./bloodos sysinfo
+./bloodos -c 'env | grep PATH | count'
+./bloodos shell script.txt
+```
 
 | Command | Description |
 |---|---|
@@ -329,8 +361,17 @@ user/
 tools/
   build-kernel.sh        Blood staticlib + clang/lld -> kernel.elf (embeds init.elf)
   build-iso.sh           GRUB multiboot ISO builder
+  make-bofs-disk.sh      MBR-partitioned BOFS disk image builder
+  install-disk.sh        Disk partitioning + GRUB UEFI/BIOS installer
 scripts/
   run-qemu.sh            QEMU boot + scripted serial-shell verification
+  run-kbd-test.sh        PS/2 keyboard + framebuffer console test
+  run-usb-kbd-test.sh    USB HID keyboard over xHCI test (plus hot-plug and hub variants)
+  run-net-test.sh        e1000 ARP, DHCP and UDP round-trip test (plus TCP test variants)
+  run-nvme-test.sh       NVMe controller + sector read test
+  run-bofs-disk-test.sh  Partitioned BOFS disk boot test
+  run-install-test.sh    Disk installer end-to-end boot test
+  boot-uefi-qemu.sh      UEFI / OVMF boot test
 src/
   main.blood             CLI entry: dispatch, help, errors, output redirection, script runner
   version.blood          Version, stage, toolchain and license constants
@@ -356,6 +397,7 @@ docs/
   BUGS.md                Known limitations and rough edges
   launch/                Launch notes and drafts
   screenshots/           Kernel shell capture used in this README
+  readmes/               Localized READMEs (23 languages)
 tests/
   integration.sh         Shell smoke suite over the built CLI
 GAP_ANALYSIS.md          Capability gaps in Blood 0.0.30 and what remains blocked
@@ -386,11 +428,33 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 ```
 
 The Kernel workflow (`.github/workflows/kernel.yml`) checks and lints the kernel package, builds
-`kernel.elf` and `bloodos.iso`, then boots the ISO in QEMU with `-smp 2`. The boot script asserts
-ring-3 output, capability denial, user-fault recovery, fork/exec, `syscall`/`sysret`, `wait`,
-the FD surface, ELF64 loading with `argv`/`envp`, COW isolation, bidirectional VFS visibility,
-page-table reclamation (`churn 30`), both CPUs online with AP TLB-shootdown IPIs, and the final
-`#UD` panic path.
+`kernel.elf` and `bloodos.iso`, then boots the image in QEMU and asserts each scripted session:
+
+- **Core boot** — ring-3 output, capability denial, user-fault recovery, fork/exec,
+  `syscall`/`sysret`, `wait`, FD surface, ELF64 loading with `argv`/`envp`, COW isolation,
+  bidirectional VFS visibility, page-table reclamation (`churn 30`), both CPUs online with AP
+  TLB-shootdown IPIs, and the final `#UD` panic path (`scripts/run-qemu.sh`).
+- **Keyboard & framebuffer** — PS/2 input and framebuffer console, USB HID keyboard over xHCI,
+  hot-plug and hub variants (`run-kbd-test.sh`, `run-usb-kbd-test.sh`, `run-usb-hotplug-test.sh`,
+  `run-usb-hub-test.sh`).
+- **Networking** — e1000 ARP, DHCP and UDP; TCP client, listener, multiple sockets and listen
+  backlog (`run-net-test.sh`, `run-tcp-test.sh`, `run-tcp-listen-test.sh`, `run-tcp-multi-test.sh`,
+  `run-tcp-backlog-test.sh`).
+- **Storage & installer** — NVMe controller and sector read, partitioned BOFS disk, in-kernel
+  installer and UEFI/OVMF boot (`run-nvme-test.sh`, `run-bofs-disk-test.sh`,
+  `run-install-test.sh`, `boot-uefi-qemu.sh`).
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module map, dependency rules, data flow and kernel layers |
+| [docs/BOOT.md](docs/BOOT.md) | Boot sequence, hardware boundary, kernel features and open gaps |
+| [docs/SYSCALLS.md](docs/SYSCALLS.md) | Host calls used today and syscall-layer coverage |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Phased plan and exit criteria |
+| [docs/BUGS.md](docs/BUGS.md) | Known limitations and rough edges |
+| [GAP_ANALYSIS.md](GAP_ANALYSIS.md) | Capability gaps in Blood 0.0.30 and what remains blocked |
+| [CHANGELOG.md](CHANGELOG.md) | Change history |
 
 ## Roadmap
 
@@ -398,12 +462,12 @@ page-table reclamation (`churn 30`), both CPUs online with AP TLB-shootdown IPIs
 |---|---|---|
 | 0 | Userspace utilities and library layer | Baseline version `0.1.0`; pure-Blood CLI and core modules |
 | 1 | Userspace core and kernel-adjacent prototypes | VFS, process table, host facts, shell pipelines, allocator/ring/scheduler/syscall simulations |
-| Kernel bring-up | Bootable x86-64 kernel with processes, memory and SMP foundations | **On `main` (unreleased):** ring 3, syscalls, COW fork, static ELF64, hosted VFS, page reclamation, AP bring-up and TLB shootdown IPIs |
+| Kernel bring-up | Bootable x86-64 kernel with processes, memory, drivers and SMP foundations | **On `main` (unreleased):** ring 3, syscalls, COW fork, static ELF64, hosted VFS, page reclamation, AP bring-up and TLB shootdown IPIs, PS/2 & USB keyboard, framebuffer, e1000 network, NVMe/BOFS storage, installer |
 | Linux ABI compatibility | Run unmodified static Linux binaries | Not started; syscall surface and loader gaps remain |
 
 Full phases, exit criteria and blockers are in [docs/ROADMAP.md](docs/ROADMAP.md). The current
-priorities are per-CPU run queues fed by LAPIC timers, richer VFS/storage, dynamic ELF support
-and stronger quota/accounting.
+priorities are per-CPU run queues fed by LAPIC timers, a richer VFS and persistent storage,
+dynamic ELF support and stronger quota/accounting.
 
 ## Limitations
 
@@ -421,19 +485,25 @@ explicit FFI symbol list in `kernel/package.blood`; Blood remains the kernel pol
 
 **Kernel limits today**
 
-- **SMP:** APs are online, receive their own LAPIC timer ticks and service TLB shootdown IPIs,
-  but the run queue and scheduler are still BSP-only; no user work runs on APs and per-CPU run
-  queues are not implemented yet.
+- **SMP:** APs are online, receive their own LAPIC timer ticks, service TLB shootdown IPIs and
+  can run user slots (`runap`, `balance`), but the scheduler is still a simple round-robin over
+  a small fixed process pool; there are no per-CPU run queues or full load balancing yet.
 - **ELF:** static `ET_EXEC` x86-64 only — no `PT_INTERP`, dynamic linking, relocations or ASLR;
   `argv`/`envp` are capped at 4 entries × 32 bytes.
-- **Storage and VFS:** volatile memory only — no block driver or persistent filesystem. The
-  shell VFS holds 8 entries with directory-aware paths, a byte quota and byte accounting; the
-  hosted user-file table is flat (no directories) and fixed at 12 × 8 KiB.
+- **Storage and VFS:** the shell VFS is volatile memory (8 entries, directory-aware paths, byte
+  quota and accounting); the hosted user-file table is flat (no directories) and fixed at
+  12 × 8 KiB. On-disk persistence is limited to the BOFS volume on ATA/NVMe (no journaling,
+  permissions or general-purpose filesystem).
 - **Memory and quotas:** fixed pools (slots, regions, FDs, page-table pages) with basic
-  capability masks and a shell VFS byte quota; no per-process byte accounting, demand paging or
-  signals.
+  capability masks and a shell VFS byte quota; the kernel heap is a bump allocator in the boot
+  shim; no per-process byte accounting, demand paging or signals.
 - **Faults:** user faults kill the process; kernel faults panic and halt.
-- **Kernel heap:** the Blood heap is not usable in-kernel; kernel structures use static pools.
+- **Networking:** one polled e1000 interface with ARP, IPv4, UDP, DHCP, DNS, ICMP and a minimal
+  TCP implementation (client, listener, small backlog, a few concurrent sockets); no IPv6,
+  routing or TLS.
+- **USB:** xHCI boot-protocol HID keyboards only (plus hot-plug and hubs); no other USB classes.
+- **Framebuffer:** software primitives on a 1024×768×32 back buffer — no GPU acceleration or
+  window system.
 - **Linux ABI:** not implemented. The kernel uses its own syscall numbers 1–12;
   `syscallsim` only simulates a Linux-numbered dispatch table.
 

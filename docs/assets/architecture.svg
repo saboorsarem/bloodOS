@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="title desc">
+  <title id="title">bloodOS architecture</title>
+  <desc id="desc">bloodOS has two artifacts: a pure-Blood userspace CLI that runs as a host process, and a bootable x86-64 kernel image with a minimal assembly/C hardware boundary and Blood kernel policy.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#08070d"/>
+      <stop offset="0.55" stop-color="#0b0911"/>
+      <stop offset="1" stop-color="#14070d"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0.12" cy="0.35" r="0.5">
+      <stop offset="0" stop-color="#ff2d48" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ff2d48" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.9" cy="0.75" r="0.55">
+      <stop offset="0" stop-color="#b3121f" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#b3121f" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.055"/>
+    </pattern>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#15121e"/>
+      <stop offset="1" stop-color="#0f0d17"/>
+    </linearGradient>
+    <linearGradient id="accentLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff4d63"/>
+      <stop offset="1" stop-color="#ff4d63" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="620" fill="url(#bg)"/>
+  <rect width="1200" height="620" fill="url(#dots)"/>
+  <rect width="1200" height="620" fill="url(#glowA)"/>
+  <rect width="1200" height="620" fill="url(#glowB)"/>
+  <rect x="14" y="14" width="1172" height="592" rx="30" fill="none" stroke="#2a2333" stroke-width="1.5"/>
+  <rect x="15" y="15" width="1170" height="590" rx="29" fill="none" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="52" y="66" fill="#f7f7fb" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.8">bloodOS architecture</text>
+  <text x="52" y="96" fill="#9aa3b8" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="17" font-weight="500">One repository, two artifacts — a pure-Blood userspace CLI and a bootable x86-64 kernel.</text>
+  <rect x="52" y="110" width="220" height="2.5" rx="1.25" fill="url(#accentLine)"/>
+
+  <!-- Left card: userspace CLI -->
+  <g filter="url(#soft)">
+    <rect x="48" y="136" width="532" height="368" rx="24" fill="url(#card)" stroke="#2a2333" stroke-width="1.5"/>
+  </g>
+  <rect x="72" y="160" width="232" height="28" rx="14" fill="#e11d3a" fill-opacity="0.13" stroke="#e11d3a" stroke-opacity="0.45"/>
+  <text x="88" y="179" fill="#ff8a98" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.4">ARTIFACT 1 · HOST PROCESS</text>
+  <text x="72" y="236" fill="#f7f7fb" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="29" font-weight="700">Userspace CLI</text>
+  <text x="298" y="236" fill="#ff6b7c" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="22" font-weight="600">bloodos</text>
+  <text x="72" y="263" fill="#9aa3b8" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="14.5">A normal host process that reports <tspan fill="#e6e9f2" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="13.5">kernel none</tspan>.</text>
+
+  <g font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="15.5" fill="#d5dae6">
+    <circle cx="80" cy="301" r="3.5" fill="#ff4d63"/>
+    <text x="98" y="306">Pure Blood 0.0.30 · zero dependencies · no FFI</text>
+    <circle cx="80" cy="335" r="3.5" fill="#ff4d63"/>
+    <text x="98" y="340">14 library modules · 48 VM tests · shell integration</text>
+    <circle cx="80" cy="369" r="3.5" fill="#ff4d63"/>
+    <text x="98" y="374">In-memory VFS, process table, pipelines and simulations</text>
+    <circle cx="80" cy="403" r="3.5" fill="#ff4d63"/>
+    <text x="98" y="408">Allocator, ring buffer, scheduler and syscall prototypes</text>
+  </g>
+
+  <rect x="72" y="436" width="484" height="46" rx="12" fill="#0b0912" stroke="#2a2333" stroke-width="1"/>
+  <text x="88" y="464" fill="#b7bfd1" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="13.5">$ bloodos -c 'env | grep PATH | count'</text>
+
+  <!-- Right card: kernel -->
+  <g filter="url(#soft)">
+    <rect x="620" y="136" width="532" height="368" rx="24" fill="url(#card)" stroke="#2a2333" stroke-width="1.5"/>
+  </g>
+  <rect x="644" y="160" width="252" height="28" rx="14" fill="#e11d3a" fill-opacity="0.13" stroke="#e11d3a" stroke-opacity="0.45"/>
+  <text x="660" y="179" fill="#ff8a98" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.4">ARTIFACT 2 · X86-64 KERNEL IMAGE</text>
+  <text x="644" y="236" fill="#f7f7fb" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="29" font-weight="700">Bootable kernel</text>
+  <text x="886" y="236" fill="#ff6b7c" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="19" font-weight="600">kernel.elf</text>
+  <text x="644" y="263" fill="#9aa3b8" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="14.5">GRUB multiboot ISO → 32→64-bit long mode → Blood kernel entry.</text>
+
+  <!-- Layer A -->
+  <rect x="644" y="284" width="484" height="60" rx="12" fill="#0b0912" stroke="#3a2a34" stroke-width="1.2"/>
+  <text x="660" y="307" fill="#ff8a98" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">HARDWARE BOUNDARY · boot/</text>
+  <text x="660" y="330" fill="#d5dae6" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="13">boot.S · ap_trampoline.S · shim.c</text>
+
+  <!-- Layer B -->
+  <rect x="644" y="358" width="484" height="74" rx="12" fill="#1a0a10" stroke="#e11d3a" stroke-opacity="0.55" stroke-width="1.4"/>
+  <text x="660" y="381" fill="#ff8a98" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">BLOOD KERNEL POLICY · kernel/src/kernel.blood</text>
+  <text x="660" y="402" fill="#f0f2f8" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="13.5">shell · VFS · scheduler · ring 3 · COW fork · ELF64</text>
+  <text x="660" y="420" fill="#f0f2f8" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="13.5">SMP · PS/2 &amp; USB keyboard · framebuffer · e1000 TCP/IP · NVMe · BOFS</text>
+
+  <!-- Layer C -->
+  <rect x="644" y="446" width="484" height="40" rx="12" fill="#0b0912" stroke="#2a2333" stroke-width="1.2"/>
+  <text x="660" y="471" fill="#b7bfd1" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="12.5">user/init.S (ELF64) · BOFS volumes on ATA / NVMe · UEFI + BIOS</text>
+
+  <!-- Bottom strip -->
+  <rect x="48" y="530" width="1104" height="52" rx="16" fill="#0b0912" stroke="#2a2333" stroke-width="1.2"/>
+  <text x="72" y="553" fill="#ff8a98" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.3">VERIFIED IN CI</text>
+  <text x="72" y="571" fill="#c9cfdd" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="13.5">Linux: check · lint · 48 VM tests · native build · integration&#160;&#160;&#160;|&#160;&#160;&#160;Kernel: QEMU boot on BIOS/UEFI · PS/2 &amp; USB keyboard · e1000 network · NVMe / BOFS · installer</text>
+</svg>
