@@ -19,7 +19,7 @@ if [ -z "$TARGET" ]; then
   fi
 fi
 LOG="$ROOT/build/kernel/qemu.log"
-TIMEOUT="${QEMU_TIMEOUT:-90}"
+TIMEOUT="${QEMU_TIMEOUT:-180}"
 
 wpath() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
