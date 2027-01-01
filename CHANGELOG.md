@@ -39,6 +39,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **TCP client and socket-shaped API:** `bloodos_tcp_socket` / `_connect` / `_send` / `_recv` /
+  `_close` do the three-way handshake, one-segment send with retransmission, in-order receive
+  with ACKs and a FIN close. The `net tcp <port>` shell command connects to `10.0.2.2:<port>`,
+  sends a line and prints the reply; `scripts/run-tcp-test.sh` runs a host echo server through
+  QEMU's user-net `hostfwd` and asserts the echoed line.
+
 - **In-kernel FAT32 ESP writer:** `install esp <0|1>` formats partition 1 (type 0xEF at
   LBA 2048) as FAT32 — BPB, FSInfo, two FATs, cluster allocation and a directory tree —
   and writes `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt` through

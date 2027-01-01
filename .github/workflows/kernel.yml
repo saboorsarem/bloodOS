@@ -91,6 +91,12 @@ jobs:
           set -euo pipefail
           bash scripts/run-net-test.sh
 
+      - name: Boot in QEMU (TCP against a host echo server)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-tcp-test.sh
+
       - name: Boot in QEMU (NVMe controller + sector read)
         if: always()
         run: |

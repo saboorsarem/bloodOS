@@ -52,6 +52,12 @@ extern service Console {
     fn net_gw() -> u64 = "bloodos_net_gw"
     fn net_dns() -> u64 = "bloodos_net_dns"
     fn net_udp_dns() -> u64 = "bloodos_net_udp_dns"
+    fn tcp_socket() -> u64 = "bloodos_tcp_socket"
+    fn tcp_connect(ip: u64, port: u64) -> u64 = "bloodos_tcp_connect"
+    fn tcp_send(data: [u8]) -> u64 = "bloodos_tcp_send"
+    fn tcp_recv(ticks: u64) -> u64 = "bloodos_tcp_recv"
+    fn tcp_recv_byte(i: u64) -> u64 = "bloodos_tcp_recv_byte"
+    fn tcp_close() -> u64 = "bloodos_tcp_close"
     fn fb_demo() -> u64 = "bloodos_fb_demo"
 }
 
@@ -1247,6 +1253,47 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
                 out("\n")
             } else {
                 out("net: dhcp failed\n")
+            }
+        } else if same_token(line, sub, "tcp") {
+            let port = parse_u64(token_buff(line, len, 2))
+            if port == 0 || port > 65535 {
+                out("usage: net tcp <port>   connect to 10.0.2.2:<port>, send a line, print the reply\n")
+            } else {
+                let _ = Console.tcp_socket()
+                if Console.tcp_connect(0x0a000202, port) == 0 {
+                    out("net: tcp connect failed\n")
+                } else {
+                    let msg: [u8; 19] = [104, 101, 108, 108, 111, 32, 102, 114, 111, 109, 32, 98, 108, 111, 111, 100, 79, 83, 10]
+                    let sent = Console.tcp_send(msg[0..19])
+                    out("net: tcp sent ")
+                    out_u64(sent)
+                    out(" bytes\n")
+                    let n = Console.tcp_recv(300)
+                    if n > 0 && n < 40 {
+                        n = Console.tcp_recv(200)
+                    }
+                    if n > 0 {
+                        let buf: [u8; 64] = [0; 64]
+                        let m = n
+                        if m > 64 {
+                            m = 64
+                        }
+                        let i: u64 = 0
+                        while i < m {
+                            buf[i] = Console.tcp_recv_byte(i).to_u8()
+                            i += 1
+                        }
+                        out("net: tcp received ")
+                        out_u64(n)
+                        out(" bytes: ")
+                        let _ = Console.write(buf[0..m])
+                        out("\n")
+                    } else {
+                        out("net: tcp no reply\n")
+                    }
+                    let _ = Console.tcp_close()
+                    out("net: tcp closed\n")
+                }
             }
         } else if same_token(line, sub, "udp") {
             let n = Console.net_udp_dns()

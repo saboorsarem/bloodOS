@@ -1904,6 +1904,203 @@ u64 bloodos_net_dns(void) { return (u64)net_dns; }
 u64 bloodos_net_dhcp_ok(void) { return (u64)net_dhcp_ok; }
 u64 bloodos_net_udp_dns(void) { return (u64)net_udp_dns_probe(); }
 
+/* --- TCP client with a tiny socket-shaped API --------------------------- */
+/* One connection at a time: SYN / SYN-ACK / ACK, a data segment with a
+ * retransmission timer, in-order receive with ACKs back to the peer and a FIN
+ * handshake on close. Everything is polled from the shell. */
+
+#define TCP_FIN 0x01u
+#define TCP_SYN 0x02u
+#define TCP_RST 0x04u
+#define TCP_PSH 0x08u
+#define TCP_ACK 0x10u
+
+static u32 tcp_peer = 0;
+static u16 tcp_lport = 0, tcp_rport = 0;
+static u32 tcp_snd = 0, tcp_rcv = 0;
+static int tcp_state = 0;      /* 0 closed, 1 syn sent, 2 established, 3 fin wait */
+static u8 tcp_rx[1400];
+static u32 tcp_rx_len = 0;
+static u8 tcp_mac[6];
+static u32 tcp_retransmits = 0;
+
+static int tcp_send_seg(u8 flags, const u8 *data, u32 len, u32 seq, u32 ack) {
+    if (!e1000_online || len > 1400u) return 0;
+    u8 frame[1514];
+    u32 total = 14u + 20u + 20u + len;
+    for (u32 i = 0; i < total; i++) frame[i] = 0;
+    for (u32 i = 0; i < 6; i++) frame[i] = tcp_mac[i];
+    for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
+    frame[12] = 0x08;
+    frame[13] = 0x00;
+    u8 *ip = frame + 14;
+    ip[0] = 0x45;
+    net_put16(ip + 2, 20u + 20u + len);
+    net_put16(ip + 4, net_ident++);
+    net_put16(ip + 6, 0x4000u);
+    ip[8] = 64;
+    ip[9] = 6;
+    net_put32(ip + 12, net_ip);
+    net_put32(ip + 16, tcp_peer);
+    net_put16(ip + 10, (u32)(~net_sum(ip, 20, 0) & 0xFFFFu));
+    u8 *tcp = ip + 20;
+    net_put16(tcp + 0, tcp_lport);
+    net_put16(tcp + 2, tcp_rport);
+    net_put32(tcp + 4, seq);
+    net_put32(tcp + 8, ack);
+    tcp[12] = 0x50;                 /* data offset 5 words */
+    tcp[13] = flags;
+    net_put16(tcp + 14, 8192);      /* window */
+    for (u32 i = 0; i < len; i++) tcp[20 + i] = data[i];
+    u8 pseudo[12];
+    net_put32(pseudo, net_ip);
+    net_put32(pseudo + 4, tcp_peer);
+    pseudo[8] = 0;
+    pseudo[9] = 6;
+    net_put16(pseudo + 10, 20u + len);
+    u32 s = net_sum(pseudo, 12, 0);
+    s = net_sum(tcp, 20u + len, s);
+    net_put16(tcp + 16, (u32)(~s & 0xFFFFu));
+    return net_tx(frame, total < 60u ? 60u : total);
+}
+
+/* Read one TCP segment for our connection. Returns the flags (0 when nothing
+ * arrived) and, for data segments, appends the payload to tcp_rx. */
+static u32 tcp_poll_seg(void) {
+    u8 rx[2048];
+    u32 len = net_rx(rx);
+    if (len < 54u) return 0;
+    if (rx[12] != 0x08u || rx[13] != 0x00u) return 0;
+    u8 *ip = rx + 14;
+    if ((ip[0] >> 4) != 4u || ip[9] != 6u) return 0;
+    u32 ihl = (u32)(ip[0] & 0x0Fu) * 4u;
+    if (ihl < 20u || 14u + ihl + 20u > len) return 0;
+    u8 *tcp = ip + ihl;
+    if ((u16)((tcp[0] << 8) | tcp[1]) != tcp_rport) return 0;
+    if ((u16)((tcp[2] << 8) | tcp[3]) != tcp_lport) return 0;
+    u32 thl = (u32)(tcp[12] >> 4) * 4u;
+    if (thl < 20u || 14u + ihl + thl > len) return 0;
+    u32 seq = net_ip4(tcp + 4);
+    u32 ack = net_ip4(tcp + 8);
+    /* Ethernet pads short frames to 60 bytes, so the payload length has to come
+     * from the IPv4 total length, not from the frame size. */
+    u32 ip_total = ((u32)ip[2] << 8) | (u32)ip[3];
+    if (ip_total < ihl + thl) return 0;
+    u32 plen = ip_total - ihl - thl;
+    if (plen > len - (14u + ihl + thl)) plen = len - (14u + ihl + thl);
+    if (((u32)tcp[13] & TCP_SYN) != 0) tcp_rcv = seq + 1u;      /* SYN consumes one sequence number */
+    if (plen > 0 && ((u32)tcp[13] & (TCP_SYN | TCP_RST)) == 0) {
+        if (seq == tcp_rcv) {
+            u32 room = sizeof(tcp_rx) - tcp_rx_len;
+            if (plen > room) plen = room;
+            for (u32 i = 0; i < plen; i++) tcp_rx[tcp_rx_len + i] = tcp[thl + i];
+            tcp_rx_len += plen;
+            tcp_rcv += plen;
+
+        }
+        tcp_send_seg(TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
+    }
+    if (ack > tcp_snd && (u32)(ack - tcp_snd) < 0x40000000u) tcp_snd = ack;   /* ha */
+    return (u32)tcp[13] + 1u;   /* 0 means "no flags" */
+}
+
+/* tcp_socket(): pick a local port and an initial sequence number. */
+u64 bloodos_tcp_socket(void) {
+    if (!e1000_online) return 0;
+    tcp_lport = (u16)(40000u + (net_ident & 0x0FFFu));
+    net_ident += 7;
+    tcp_snd = 0x20000000u + (u32)(timer_ticks * 2654435761u);
+    tcp_rcv = 0;
+    tcp_rx_len = 0;
+    tcp_state = 0;
+    tcp_retransmits = 0;
+    return (u64)tcp_lport;
+}
+
+/* tcp_connect(ip, port): SYN, wait for SYN-ACK (retransmitting), send ACK. */
+u64 bloodos_tcp_connect(u64 ip, u64 port) {
+    if (!e1000_online || tcp_lport == 0) return 0;
+    if (!net_gw_mac_ready(tcp_mac)) {
+        net_puts("[tcp] no ARP answer for the gateway\n");
+        return 0;
+    }
+    tcp_peer = (u32)ip;
+    tcp_rport = (u16)port;
+    for (u32 tries = 0; tries < 5u; tries++) {
+        if (!tcp_send_seg(TCP_SYN, 0, 0, tcp_snd, 0)) return 0;
+        tcp_state = 1;
+        u64 start = timer_ticks;
+        while (timer_ticks - start < 60u) {
+            u32 f = tcp_poll_seg();
+            if (f == 0) continue;
+            u8 flags = (u8)(f - 1u);
+            if ((flags & (TCP_SYN | TCP_ACK)) == (TCP_SYN | TCP_ACK)) {
+                tcp_state = 2;
+                tcp_send_seg(TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
+                net_puts("[tcp] connected to ");
+                net_ip_text(tcp_peer);
+                net_puts("\n");
+                return 1;
+            }
+            if ((flags & TCP_RST) != 0) return 0;
+        }
+        tcp_retransmits++;
+    }
+    return 0;
+}
+
+/* tcp_send(data, len): one segment, retransmitted until it is acknowledged. */
+u64 bloodos_tcp_send(const u8 *data, u64 len) {
+    if (tcp_state != 2 || len == 0 || len > 1400u) return 0;
+    for (u32 tries = 0; tries < 4u; tries++) {
+        u32 before = tcp_snd;
+        if (!tcp_send_seg(TCP_PSH | TCP_ACK, data, (u32)len, before, tcp_rcv)) return 0;
+        u64 start = timer_ticks;
+        while (timer_ticks - start < 60u) {
+            u32 f = tcp_poll_seg();
+            if (tcp_snd >= before + (u32)len) return len;
+            if (f != 0 && ((u8)(f - 1u) & TCP_RST) != 0) return 0;
+        }
+        tcp_retransmits++;
+        tcp_snd = before;
+    }
+    return 0;
+}
+
+/* tcp_recv(ticks): poll until data has arrived or the wait runs out. */
+u64 bloodos_tcp_recv(u64 ticks) {
+    if (tcp_state != 2) return 0;
+    u64 start = timer_ticks;
+    while (timer_ticks - start < ticks) {
+        tcp_poll_seg();
+        if (tcp_rx_len > 0) break;
+    }
+    return (u64)tcp_rx_len;
+}
+
+u64 bloodos_tcp_recv_byte(u64 i) { return (u64)(i < tcp_rx_len ? tcp_rx[i] : 0u); }
+u64 bloodos_tcp_recv_len(void) { return (u64)tcp_rx_len; }
+u64 bloodos_tcp_retransmits(void) { return (u64)tcp_retransmits; }
+
+/* tcp_close(): FIN, wait for the peer's FIN or ACK, then release the port. */
+u64 bloodos_tcp_close(void) {
+    if (tcp_state != 2) return 0;
+    tcp_send_seg(TCP_FIN | TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
+    tcp_snd += 1u;
+    tcp_state = 3;
+    u64 start = timer_ticks;
+    while (timer_ticks - start < 40u) {
+        u32 f = tcp_poll_seg();
+        if (f != 0 && ((u8)(f - 1u) & TCP_FIN) != 0) {
+            tcp_rcv += 1u;
+            tcp_send_seg(TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
+            break;
+        }
+    }
+    tcp_state = 0;
+    return 1;
+}
+
 i64 bloodos_serial_getc(void) {
     xhci_kbd_poll();
     if (kbd_tail != kbd_head) {

@@ -290,6 +290,15 @@ stages themselves (`BOOTX64.EFI`, `boot.img`/`core.img`) are still installed by 
 through `tools/install-disk.sh`; the kernel has no GRUB binaries and no copy of its own
 ELF image to place on the ESP.
 
+### TCP
+
+A single-connection TCP client sits next to the UDP code: `net tcp <port>` opens a socket
+(`bloodos_tcp_socket`), connects to `10.0.2.2:<port>` with SYN / SYN-ACK / ACK, sends one
+segment with retransmission on timeout, receives in-order data (ACKing it) and closes with
+FIN. The payload length comes from the IPv4 total length because Ethernet pads short frames.
+`scripts/run-tcp-test.sh` starts a host echo server and forwards it with QEMU's user-net
+`hostfwd`.
+
 ### USB hot-plug and hubs
 
 PORTSC connect status is checked on every poll: a disconnect disables the slot, a
