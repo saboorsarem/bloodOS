@@ -1397,6 +1397,9 @@ static void xhci_kbd_boot(void) {
  * MMIO, reset, MAC from the EEPROM, RX and TX descriptor rings. Sending and
  * receiving are pure polling from the shell; there is no TCP/IP stack. */
 
+static spinlock_t net_lock = { 0 };
+static void idt_set_gate(u8 vec, void (*handler)(void));
+extern void isr_eth(void);
 static volatile u8 *e1000_mmio = 0;
 static u8 e1000_mac[6];
 static int e1000_online = 0;
@@ -1469,18 +1472,68 @@ static int net_tx(const u8 *frame, u32 len) {
     return 0;
 }
 
+/* Received frames land in this software queue: the e1000 receive interrupt
+ * drains the descriptor ring into it, and net_rx pops from it. */
+#define NET_RXQ 12
+static u8 net_rxq[NET_RXQ][2048];
+static volatile u32 net_rxq_len[NET_RXQ];
+static volatile u32 net_rxq_head = 0, net_rxq_tail = 0;
+static volatile u64 net_irq_count = 0;
+static volatile u64 net_rx_dropped = 0;
+static volatile u64 net_rx_polled = 0;
+
+/* Move every completed descriptor from the ring into the software queue. Safe
+ * from the interrupt handler and from net_rx (which masks interrupts). */
+static void e1000_drain_rx(void) {
+    if (!e1000_online) return;
+    for (;;) {
+        volatile u8 *d = (volatile u8 *)(e1000_rx_desc + e1000_rx_tail * 16);
+        if ((d[12] & 1) == 0) break;
+        u32 len = (u32)d[8] | ((u32)d[9] << 8);
+        if (len > 2048) len = 2048;
+        u32 next = (net_rxq_tail + 1) % NET_RXQ;
+        if (next != net_rxq_head) {
+            for (u32 i = 0; i < len; i++) net_rxq[net_rxq_tail][i] = e1000_rx_buf[e1000_rx_tail][i];
+            net_rxq_len[net_rxq_tail] = len;
+            net_rxq_tail = next;
+        } else {
+            net_rx_dropped++;
+        }
+        d[12] = 0;
+        E1000_W32(0x2818, e1000_rx_tail);
+        e1000_rx_tail = (e1000_rx_tail + 1) % 8;
+        e1000_rx_count++;
+    }
+}
+
+/* e1000 receive interrupt: acknowledge the controller, drain the ring and EOI
+ * the PIC. */
+static u8 net_irq_line = 0xFF;
+void bloodos_eth_isr(void) {
+    if (e1000_mmio != 0) {
+        (void)E1000_R32(0x00C0); /* ICR: clear the interrupt cause */
+        e1000_drain_rx();
+    }
+    net_irq_count++;
+    if (net_irq_line >= 8) outb(0xA0, 0x20);
+    outb(0x20, 0x20);
+}
+
 /* Returns the length of the next received frame, 0 if none is pending. */
 static u32 net_rx(u8 *out) {
     if (!e1000_online) return 0;
-    volatile u8 *d = (volatile u8 *)(e1000_rx_desc + e1000_rx_tail * 16);
-    if ((d[12] & 1) == 0) return 0;
-    u32 len = (u32)d[8] | ((u32)d[9] << 8);
-    if (len > 2048) len = 2048;
-    for (u32 i = 0; i < len; i++) out[i] = e1000_rx_buf[e1000_rx_tail][i];
-    d[12] = 0;
-    E1000_W32(0x2818, e1000_rx_tail);
-    e1000_rx_tail = (e1000_rx_tail + 1) % 8;
-    e1000_rx_count++;
+    u64 flags;
+    spin_lock_irqsave(&net_lock, &flags);
+    e1000_drain_rx(); /* safety net: pick up a frame if an IRQ was missed */
+    if (net_rxq_head == net_rxq_tail) {
+        spin_unlock_irqrestore(&net_lock, flags);
+        return 0;
+    }
+    u32 len = net_rxq_len[net_rxq_head];
+    for (u32 i = 0; i < len; i++) out[i] = net_rxq[net_rxq_head][i];
+    net_rxq_head = (net_rxq_head + 1) % NET_RXQ;
+    spin_unlock_irqrestore(&net_lock, flags);
+    net_rx_polled++;
     return len;
 }
 
@@ -1545,6 +1598,28 @@ static void net_boot(void) {
     net_puts("[net] e1000 ");
     net_mac(e1000_mac);
     net_puts(" online\n");
+    /* remember the controller's PCI interrupt line; net_irq_enable() wires it
+     * up once the IDT has been built (it is wiped and rebuilt there). */
+    u8 irq = (u8)(pci_read32(0, (u8)dev, 0, 0x3C) & 0xFFu);
+    if (irq < 16u) net_irq_line = irq;
+}
+
+/* Wire up the e1000 receive interrupt: IDT gate, PIC mask and device mask. */
+static void net_irq_enable(void) {
+    if (!e1000_online || net_irq_line >= 16u) return;
+    u8 irq = net_irq_line;
+    idt_set_gate((u8)(0x20u + irq), isr_eth);
+    if (irq >= 8u) {
+        outb(0xA1, (u8)(inb(0xA1) & ~(1u << (irq - 8u))));
+    } else {
+        outb(0x21, (u8)(inb(0x21) & ~(1u << irq)));
+    }
+    (void)E1000_R32(0x00C0);
+    E1000_W32(0x00D0, 0x84u); /* IMS: RXT0 | LSC */
+    net_puts("[net] e1000 irq ");
+    net_puts_char((char)('0' + irq / 10u));
+    net_puts_char((char)('0' + irq % 10u));
+    net_puts(" enabled\n");
 }
 
 /* ARP request for 10.0.2.2, then poll for the reply. Returns the reply IP. */
@@ -4592,6 +4667,7 @@ static void timer_init(void) {
     idt_set_gate(0x2E, isr_irq14);             /* primary IDE IRQ: ack and ignore */
     idt_set_gate(0x21, isr_kbd);               /* PS/2 keyboard IRQ1 */
     idt_set_gate(0x83, isr_nvme);              /* NVMe MSI-X completion */
+    net_irq_enable();                          /* e1000 receive interrupt */
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
     idtr.base = (u64)&idt[0];

@@ -12,6 +12,13 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
+- The e1000 receive path is interrupt-driven: the controller's PCI interrupt line is
+  read from config space, an IDT gate is installed for its vector after the IDT is
+  built, the PIC mask is cleared and RXT0/LSC are unmasked; `bloodos_eth_isr`
+  acknowledges the device, drains the RX ring into a 12-frame software queue and EOIs
+  the PIC, and `net_rx` pops from that queue with a polled drain kept as a safety net.
+  Disabling the polled drain still passes the ARP/DHCP/UDP and TCP tests, which is
+  what proves the ISR delivers the frames. TX completion is still polled.
 - Hardened the slot recycle path for the intermittent `run 2` fault: a user
   slot's initial kernel frame is now built `KSTACK_TOP_RESERVE` (512) bytes
   below the stack top, so the frame a ring-3 timer interrupt pushes there can

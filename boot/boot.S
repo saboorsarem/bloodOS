@@ -450,6 +450,30 @@ isr_irq14:
     pop %rax
     iretq
 
+/* e1000 receive interrupt (PCI IRQ line, vector 0x20 + irq). */
+.global isr_eth
+isr_eth:
+    push %rax
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    call bloodos_eth_isr
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rax
+    iretq
+
 .global isr_apitimer
 isr_apitimer:
     push %rax
