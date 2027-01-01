@@ -10,7 +10,7 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Licencia: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.30-e11d3a" alt="Blood 0.0.30"></a>
 </p>
 
 <p align="center">
@@ -48,11 +48,11 @@
 
 ## Descripción general
 
-bloodOS es un intento de construir un sistema operativo en [Blood](https://github.com/anomalyco/blood) 0.0.29 siendo explícito sobre lo que el conjunto de herramientas puede y no puede expresar. El repositorio está organizado en fases, cada una con un criterio de salida comprobable:
+bloodOS es un intento de construir un sistema operativo en [Blood](https://github.com/anomalyco/blood) 0.0.30 siendo explícito sobre lo que el conjunto de herramientas puede y no puede expresar. El repositorio está organizado en fases, cada una con un criterio de salida comprobable:
 
 1. **Base de espacio de usuario (`src/`)** — una CLI `bloodos` funcional, módulos de biblioteca y 48 pruebas de VM. Este código es Blood puro, no tiene dependencias externas y no usa FFI.
 2. **Núcleo de espacio de usuario y prototipos (`src/`)** — un VFS en memoria, tabla de procesos, capa de hechos del host, motor de shell/tuberías, además de prototipos comprobables de estructuras de datos con forma de kernel (asignador first-fit, búfer circular, planificador round-robin, tabla de despacho de llamadas al sistema).
-3. **Puesta en marcha de un kernel arrancable (`boot/`, `kernel/`, `user/`)** — una imagen de kernel x86-64 real que arranca bajo QEMU mediante un ISO multiboot de GRUB. La política del kernel — shell serie, despacho de comandos, VFS en memoria y decisiones de hilos — es Blood. La frontera de hardware (stub de arranque, tablas de descriptores, stubs de excepciones/temporizador, cambio de contexto y shim de runtime) es deliberadamente un poco de ensamblador/C porque Blood 0.0.29 no tiene objetivo freestanding, ensamblador en línea ni acceso volátil a memoria cruda.
+3. **Puesta en marcha de un kernel arrancable (`boot/`, `kernel/`, `user/`)** — una imagen de kernel x86-64 real que arranca bajo QEMU mediante un ISO multiboot de GRUB. La política del kernel — shell serie, despacho de comandos, VFS en memoria y decisiones de hilos — es Blood. La frontera de hardware (stub de arranque, tablas de descriptores, stubs de excepciones/temporizador, cambio de contexto y shim de runtime) es deliberadamente un poco de ensamblador/C porque Blood 0.0.30 no tiene objetivo freestanding, ensamblador en línea ni acceso volátil a memoria cruda.
 
 El proyecto mantiene dos cosas separadas: la **CLI `bloodos` de espacio de usuario** es un proceso normal del host e informa `kernel none`; la **imagen del kernel** es un artefacto separado construido desde `kernel/` y `boot/`.
 
@@ -83,7 +83,7 @@ El proyecto mantiene dos cosas separadas: la **CLI `bloodos` de espacio de usuar
 | | |
 |---|---|
 | Versión | `0.1.0` (experimental; aún sin versión etiquetada) |
-| CLI de espacio de usuario | Blood puro 0.0.29, cero dependencias, 48 pruebas de VM |
+| CLI de espacio de usuario | Blood puro 0.0.30, cero dependencias, 48 pruebas de VM |
 | Imagen del kernel | `kernel.elf` x86-64 arrancable / ISO de GRUB; kernel en Blood + frontera de arranque mínima |
 | CI del kernel | Check, lint, compilación, ISO, arranque guionizado en QEMU (`-smp 2`) |
 | Licencia | MIT (solo código original — véase [Licencia](#licencia)) |
@@ -92,15 +92,15 @@ El proyecto mantiene dos cosas separadas: la **CLI `bloodos` de espacio de usuar
 
 ### Requisitos previos
 
-- **Blood 0.0.29** (fijado en `package.blood` y `kernel/package.blood`)
+- **Blood 0.0.30** (fijado en `package.blood` y `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) para enlazado nativo y ensamblado del kernel
 - **Para la imagen del kernel:** QEMU (`qemu-system-x86_64`) y, para el ISO, `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Instalar Blood 0.0.29:
+Instalar Blood 0.0.30:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.29
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.30
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.29
+toolchain     Blood 0.0.30
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -248,7 +248,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.30, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -285,7 +285,7 @@ docs/
   screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.30 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -326,7 +326,7 @@ Las fases completas, los criterios de salida y los bloqueos están en [docs/ROAD
 
 ## Limitaciones
 
-**Brechas del conjunto de herramientas (Blood 0.0.29)**
+**Brechas del conjunto de herramientas (Blood 0.0.30)**
 
 - Sin objetivo freestanding/bare-metal; Blood apunta a plataformas host y enlaza un runtime.
 - Sin ensamblador en línea ni intrínsecos privilegiados para tablas de descriptores, trampas, tablas de páginas o entrada de `syscall`.
@@ -354,7 +354,7 @@ Se aceptan issues y pull requests. Antes de abrir un PR:
 
 1. Ejecute las compuertas de espacio de usuario (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Para cambios en el kernel, ejecute el check/lint del kernel y la prueba de arranque en QEMU, o confirme que el flujo de trabajo `Kernel` pasa.
-3. Mantenga las afirmaciones ligadas al código y las pruebas; si Blood 0.0.29 no puede expresar algo, documéntelo en [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) en lugar de sortearlo con código copiado o prestado.
+3. Mantenga las afirmaciones ligadas al código y las pruebas; si Blood 0.0.30 no puede expresar algo, documéntelo en [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) en lugar de sortearlo con código copiado o prestado.
 4. No añada código copiado del kernel de Linux ni de otros proyectos; Linux se estudia solo como referencia de solo lectura para la forma de las interfaces.
 
 ## Licencia

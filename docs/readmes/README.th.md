@@ -10,7 +10,7 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="สัญญาอนุญาต: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.30-e11d3a" alt="Blood 0.0.30"></a>
 </p>
 
 <p align="center">
@@ -48,11 +48,11 @@
 
 ## ภาพรวม
 
-bloodOS คือความพยายามสร้างระบบปฏิบัติการด้วย [Blood](https://github.com/anomalyco/blood) 0.0.29 โดยระบุอย่างชัดเจนว่า toolchain ทำอะไรได้และไม่ได้ ที่เก็บข้อมูลจัดเป็นระยะ แต่ละระยะมีเกณฑ์สิ้นสุดที่ตรวจสอบได้:
+bloodOS คือความพยายามสร้างระบบปฏิบัติการด้วย [Blood](https://github.com/anomalyco/blood) 0.0.30 โดยระบุอย่างชัดเจนว่า toolchain ทำอะไรได้และไม่ได้ ที่เก็บข้อมูลจัดเป็นระยะ แต่ละระยะมีเกณฑ์สิ้นสุดที่ตรวจสอบได้:
 
 1. **พื้นฐานพื้นที่ผู้ใช้ (`src/`)** — CLI `bloodos` ที่ใช้งานได้, โมดูลไลบรารี และการทดสอบ VM 48 รายการ โค้ดนี้เป็น Blood ล้วน ไม่มีการพึ่งพาภายนอกและไม่ใช้ FFI
 2. **แกนพื้นที่ผู้ใช้และต้นแบบ (`src/`)** — VFS ในหน่วยความจำ, ตารางโปรเซส, ชั้นข้อเท็จจริงของโฮสต์, เอนจินเชลล์/ไปป์ไลน์ และต้นแบบโครงสร้างข้อมูลรูปเคอร์เนลที่ทดสอบได้ (ตัวจัดสรรแบบ first-fit, บัฟเฟอร์วงแหวน, ตัวจัดตารางแบบ round-robin, ตารางส่งต่อการเรียกใช้ระบบ)
-3. **Bring-up เคอร์เนลที่บูตได้ (`boot/`, `kernel/`, `user/`)** — อิมเมจเคอร์เนล x86-64 จริงที่บูตภายใต้ QEMU ผ่าน ISO multiboot ของ GRUB นโยบายเคอร์เนล — เชลล์อนุกรม, การส่งต่อคำสั่ง, VFS ในหน่วยความจำ และการตัดสินใจเรื่องเธรด — เขียนด้วย Blood ขอบเขตฮาร์ดแวร์ (boot stub, ตารางดีสคริปเตอร์, stub ข้อยกเว้น/ตัวจับเวลา, การสลับบริบท และ runtime shim) ถูกจำกัดไว้เพียงเล็กน้อยในแอสเซมบลี/C เพราะ Blood 0.0.29 ไม่มีเป้าหมาย freestanding, แอสเซมบลีแบบอินไลน์ หรือการเข้าถึงหน่วยความจำดิบแบบชั่วคราว
+3. **Bring-up เคอร์เนลที่บูตได้ (`boot/`, `kernel/`, `user/`)** — อิมเมจเคอร์เนล x86-64 จริงที่บูตภายใต้ QEMU ผ่าน ISO multiboot ของ GRUB นโยบายเคอร์เนล — เชลล์อนุกรม, การส่งต่อคำสั่ง, VFS ในหน่วยความจำ และการตัดสินใจเรื่องเธรด — เขียนด้วย Blood ขอบเขตฮาร์ดแวร์ (boot stub, ตารางดีสคริปเตอร์, stub ข้อยกเว้น/ตัวจับเวลา, การสลับบริบท และ runtime shim) ถูกจำกัดไว้เพียงเล็กน้อยในแอสเซมบลี/C เพราะ Blood 0.0.30 ไม่มีเป้าหมาย freestanding, แอสเซมบลีแบบอินไลน์ หรือการเข้าถึงหน่วยความจำดิบแบบชั่วคราว
 
 โครงการแยกสองสิ่งออกจากกัน: **CLI `bloodos` ในพื้นที่ผู้ใช้** เป็นโปรเซสปกติของโฮสต์และรายงาน `kernel none`; **อิมเมจเคอร์เนล** เป็นสิ่งสร้างแยกต่างหากที่สร้างจาก `kernel/` และ `boot/`
 
@@ -83,7 +83,7 @@ bloodOS คือความพยายามสร้างระบบปฏ
 | | |
 |---|---|
 | เวอร์ชัน | `0.1.0` (ทดลอง; ยังไม่มีรีลีสที่ติดแท็ก) |
-| CLI พื้นที่ผู้ใช้ | Blood ล้วน 0.0.29, ไม่มีการพึ่งพา, การทดสอบ VM 48 รายการ |
+| CLI พื้นที่ผู้ใช้ | Blood ล้วน 0.0.30, ไม่มีการพึ่งพา, การทดสอบ VM 48 รายการ |
 | อิมเมจเคอร์เนล | `kernel.elf` x86-64 ที่บูตได้ / ISO ของ GRUB; เคอร์เนล Blood + ขอบเขตการบูตขั้นต่ำ |
 | CI เคอร์เนล | Check, lint, สร้าง, ISO, บูต QEMU แบบสคริปต์ (`-smp 2`) |
 | สัญญาอนุญาต | MIT (เฉพาะโค้ดต้นฉบับ — ดู[สัญญาอนุญาต](#สัญญาอนุญาต)) |
@@ -92,15 +92,15 @@ bloodOS คือความพยายามสร้างระบบปฏ
 
 ### ข้อกำหนดเบื้องต้น
 
-- **Blood 0.0.29** (ปักหมุดใน `package.blood` และ `kernel/package.blood`)
+- **Blood 0.0.30** (ปักหมุดใน `package.blood` และ `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) สำหรับการลิงก์เนทีฟและการแอสเซมเบิลเคอร์เนล
 - **สำหรับอิมเมจเคอร์เนล:** QEMU (`qemu-system-x86_64`) และสำหรับ ISO ต้องมี `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-ติดตั้ง Blood 0.0.29:
+ติดตั้ง Blood 0.0.30:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.29
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.30
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.29
+toolchain     Blood 0.0.30
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -248,7 +248,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.30, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -285,7 +285,7 @@ docs/
   screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.30 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -326,7 +326,7 @@ workflow เคอร์เนล (`.github/workflows/kernel.yml`) ตรวจ�
 
 ## ข้อจำกัด
 
-**ช่องว่างของ toolchain (Blood 0.0.29)**
+**ช่องว่างของ toolchain (Blood 0.0.30)**
 
 - ไม่มีเป้าหมาย freestanding/bare-metal; Blood มุ่งเป้าแพลตฟอร์มโฮสต์และลิงก์ runtime
 - ไม่มีแอสเซมบลีอินไลน์หรืออินทรินซิกพิเศษสำหรับตารางดีสคริปเตอร์, trap, ตารางหน้า หรือจุดเข้า `syscall`
@@ -354,7 +354,7 @@ workflow เคอร์เนล (`.github/workflows/kernel.yml`) ตรวจ�
 
 1. รันเกตพื้นที่ผู้ใช้ (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`)
 2. สำหรับการเปลี่ยนแปลงเคอร์เนล ให้รัน check/lint ของเคอร์เนลและการทดสอบการบูต QEMU หรือยืนยันว่า workflow `Kernel` ผ่าน
-3. รักษาข้อกล่าวอ้างให้ผูกกับโค้ดและการทดสอบ; หาก Blood 0.0.29 แสดงสิ่งใดไม่ได้ ให้บันทึกใน [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) แทนการหลีกเลี่ยงด้วยโค้ดที่คัดลอกหรือยืมมา
+3. รักษาข้อกล่าวอ้างให้ผูกกับโค้ดและการทดสอบ; หาก Blood 0.0.30 แสดงสิ่งใดไม่ได้ ให้บันทึกใน [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) แทนการหลีกเลี่ยงด้วยโค้ดที่คัดลอกหรือยืมมา
 4. อย่าเพิ่มโค้ดที่คัดลอกจากเคอร์เนล Linux หรือโครงการอื่น; Linux ถูกศึกษาเป็นเอกสารอ้างอิงแบบอ่านอย่างเดียวสำหรับรูปแบบอินเทอร์เฟซเท่านั้น
 
 ## สัญญาอนุญาต

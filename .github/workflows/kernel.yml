@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  BLOOD_VERSION: 0.0.29
+  BLOOD_VERSION: 0.0.30
 
 jobs:
   kernel-boot:

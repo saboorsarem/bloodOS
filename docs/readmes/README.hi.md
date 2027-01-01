@@ -10,7 +10,7 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="लाइसेंस: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.30-e11d3a" alt="Blood 0.0.30"></a>
 </p>
 
 <p align="center">
@@ -48,11 +48,11 @@
 
 ## अवलोकन
 
-bloodOS, [Blood](https://github.com/anomalyco/blood) 0.0.29 में ऑपरेटिंग सिस्टम बनाने का प्रयास है और यह स्पष्ट रखता है कि टूलचेन क्या व्यक्त कर सकता है और क्या नहीं। रिपॉज़िटरी चरणों में व्यवस्थित है, हर चरण का सत्यापन योग्य निकास मानदंड है:
+bloodOS, [Blood](https://github.com/anomalyco/blood) 0.0.30 में ऑपरेटिंग सिस्टम बनाने का प्रयास है और यह स्पष्ट रखता है कि टूलचेन क्या व्यक्त कर सकता है और क्या नहीं। रिपॉज़िटरी चरणों में व्यवस्थित है, हर चरण का सत्यापन योग्य निकास मानदंड है:
 
 1. **उपयोगकर्ता-स्थान आधार (`src/`)** — कार्यशील `bloodos` CLI, लाइब्रेरी मॉड्यूल और 48 VM टेस्ट। यह कोड शुद्ध Blood है, कोई बाहरी निर्भरता नहीं और कोई FFI नहीं।
 2. **उपयोगकर्ता-स्थान कोर और प्रोटोटाइप (`src/`)** — इन-मेमोरी VFS, प्रक्रिया तालिका, होस्ट-तथ्य परत, शेल/पाइपलाइन इंजन, और परीक्षण योग्य कर्नेल-आकार डेटा संरचना प्रोटोटाइप (first-fit एलोकेटर, रिंग बफ़र, राउंड-रॉबिन शेड्यूलर, सिस्टम-कॉल डिस्पैच तालिका)।
-3. **बूट करने योग्य कर्नेल का ब्रिंग-अप (`boot/`, `kernel/`, `user/`)** — वास्तविक x86-64 कर्नेल इमेज जो GRUB multiboot ISO के ज़रिए QEMU में बूट होती है। कर्नेल नीति — सीरियल शेल, कमांड डिस्पैच, इन-मेमोरी VFS और थ्रेड निर्णय — Blood है। हार्डवेयर सीमा (बूट स्टब, डिस्क्रिप्टर तालिकाएँ, अपवाद/टाइमर स्टब, कॉन्टेक्स्ट स्विच और रनटाइम शिम) जानबूझकर न्यूनतम असेंबली/C है क्योंकि Blood 0.0.29 में freestanding टारगेट, इनलाइन असेंबली या वाष्पशील कच्ची मेमोरी पहुँच नहीं है।
+3. **बूट करने योग्य कर्नेल का ब्रिंग-अप (`boot/`, `kernel/`, `user/`)** — वास्तविक x86-64 कर्नेल इमेज जो GRUB multiboot ISO के ज़रिए QEMU में बूट होती है। कर्नेल नीति — सीरियल शेल, कमांड डिस्पैच, इन-मेमोरी VFS और थ्रेड निर्णय — Blood है। हार्डवेयर सीमा (बूट स्टब, डिस्क्रिप्टर तालिकाएँ, अपवाद/टाइमर स्टब, कॉन्टेक्स्ट स्विच और रनटाइम शिम) जानबूझकर न्यूनतम असेंबली/C है क्योंकि Blood 0.0.30 में freestanding टारगेट, इनलाइन असेंबली या वाष्पशील कच्ची मेमोरी पहुँच नहीं है।
 
 प्रोजेक्ट दो चीज़ों को अलग रखता है: **उपयोगकर्ता-स्थान `bloodos` CLI** एक सामान्य होस्ट प्रक्रिया है और `kernel none` रिपोर्ट करती है; **कर्नेल इमेज** `kernel/` और `boot/` से बना एक अलग आर्टिफैक्ट है।
 
@@ -83,7 +83,7 @@ bloodOS, [Blood](https://github.com/anomalyco/blood) 0.0.29 में ऑपर�
 | | |
 |---|---|
 | संस्करण | `0.1.0` (प्रायोगिक; अभी कोई टैग किया रिलीज़ नहीं) |
-| उपयोगकर्ता-स्थान CLI | शुद्ध Blood 0.0.29, शून्य निर्भरता, 48 VM टेस्ट |
+| उपयोगकर्ता-स्थान CLI | शुद्ध Blood 0.0.30, शून्य निर्भरता, 48 VM टेस्ट |
 | कर्नेल इमेज | बूट करने योग्य x86-64 `kernel.elf` / GRUB ISO; Blood कर्नेल + न्यूनतम बूट सीमा |
 | कर्नेल CI | Check, lint, बिल्ड, ISO, स्क्रिप्टेड QEMU बूट (`-smp 2`) |
 | लाइसेंस | MIT (केवल मूल कोड — [लाइसेंस](#लाइसेंस) देखें) |
@@ -92,15 +92,15 @@ bloodOS, [Blood](https://github.com/anomalyco/blood) 0.0.29 में ऑपर�
 
 ### पूर्वापेक्षाएँ
 
-- **Blood 0.0.29** (`package.blood` और `kernel/package.blood` में पिन किया गया)
+- **Blood 0.0.30** (`package.blood` और `kernel/package.blood` में पिन किया गया)
 - **Clang/LLD** (Clang 16+) — नेटिव लिंकिंग और कर्नेल असेंबली के लिए
 - **कर्नेल इमेज के लिए:** QEMU (`qemu-system-x86_64`) और ISO के लिए `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Blood 0.0.29 इंस्टॉल करें:
+Blood 0.0.30 इंस्टॉल करें:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.29
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.30
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.29
+toolchain     Blood 0.0.30
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -248,7 +248,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.30, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -285,7 +285,7 @@ docs/
   screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.30 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -326,7 +326,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 ## सीमाएँ
 
-**टूलचेन अंतराल (Blood 0.0.29)**
+**टूलचेन अंतराल (Blood 0.0.30)**
 
 - कोई freestanding/बेयर-मेटल टारगेट नहीं; Blood होस्ट प्लेटफ़ॉर्म को लक्षित करता है और रनटाइम लिंक करता है।
 - डिस्क्रिप्टर तालिकाओं, ट्रैप, पेज तालिकाओं या `syscall` प्रवेश के लिए इनलाइन असेंबली या विशेष इंट्रिन्सिक नहीं।
@@ -354,7 +354,7 @@ bash scripts/run-qemu.sh build/kernel/bloodos.iso
 
 1. उपयोगकर्ता-स्थान गेट चलाएँ (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`)।
 2. कर्नेल बदलावों के लिए कर्नेल check/lint और QEMU बूट टेस्ट चलाएँ, या पुष्टि करें कि `Kernel` वर्कफ़्लो पास होता है।
-3. दावों को कोड और टेस्ट से जोड़े रखें; यदि Blood 0.0.29 कुछ व्यक्त नहीं कर सकता, तो उसे कॉपी या उधार लिए कोड से टालने के बजाय [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) में दर्ज करें।
+3. दावों को कोड और टेस्ट से जोड़े रखें; यदि Blood 0.0.30 कुछ व्यक्त नहीं कर सकता, तो उसे कॉपी या उधार लिए कोड से टालने के बजाय [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) में दर्ज करें।
 4. Linux कर्नेल या अन्य प्रोजेक्ट से कॉपी किया कोड न जोड़ें; Linux केवल इंटरफ़ेस आकृति के लिए रीड-ओनली संदर्भ के रूप में पढ़ा जाता है।
 
 ## लाइसेंस

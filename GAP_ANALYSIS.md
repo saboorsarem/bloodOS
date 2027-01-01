@@ -1,14 +1,14 @@
-# Gap analysis — what Blood 0.0.29 can and cannot do for an OS
+# Gap analysis — what Blood 0.0.30 can and cannot do for an OS
 
 This document is the honest ledger between bloodOS' goal (an operating system written
-in pure Blood) and what the Blood 0.0.29 toolchain actually permits today. Every
-"BLOCKED" item below was checked against the 0.0.29 release (compiler, stdlib and
+in pure Blood) and what the Blood 0.0.30 toolchain actually permits today. Every
+"BLOCKED" item below was checked against the 0.0.30 release (compiler, stdlib and
 documented guide) rather than assumed. If a future Blood release adds one of these
 capabilities, the corresponding phase in [docs/ROADMAP.md](docs/ROADMAP.md) unblocks.
 
 ## Summary
 
-| Capability an OS needs | Blood 0.0.29 | Consequence for bloodOS |
+| Capability an OS needs | Blood 0.0.30 | Consequence for bloodOS |
 |---|---|---|
 | Freestanding / bare-metal target | **Missing** — targets are Linux, macOS, Windows and wasm32 only | Phase 1 cannot produce a bootable image |
 | Inline assembly | **Missing** — no `asm` construct in the language | No boot stubs, no IDT/GDT loads, no `syscall`/`iret` emission |
@@ -26,7 +26,7 @@ capabilities, the corresponding phase in [docs/ROADMAP.md](docs/ROADMAP.md) unbl
 
 ## What Phase 0 uses, and why it is enough for now
 
-Blood 0.0.29 can build ordinary native programs on Linux, macOS and Windows. That is
+Blood 0.0.30 can build ordinary native programs on Linux, macOS and Windows. That is
 exactly the surface Phase 0 needs. The delivered modules (`paths`, `args`, `envx`,
 `fileops`, `procinfo`, `version`, CLI `bloodos`) are written 100 % in Blood, use only
 `std.sys.*`, `std.bytes`, `std.os`, `std.fs_ops`, and `std.fs_ops.walk_dir`, and make no
@@ -107,7 +107,7 @@ land in the language, update the table above and move the matching phase from
 
 ## Phase 1 verification — what was tested in userspace, what stays blocked
 
-Phase 1 (unreleased) built the parts of the OS that Blood 0.0.29 can actually
+Phase 1 (unreleased) built the parts of the OS that Blood 0.0.30 can actually
 express and test. Nothing in the gap below was removed; Phase 1 simply filled the
 space between "userspace utilities" and "kernel".
 
@@ -200,7 +200,7 @@ What is still BLOCKED and what Blood would need:
 | Inline assembly / privileged intrinsics | Missing — traps, GDT/TSS, CR3, MSRs, swapgs, page tables in the boundary | kernel/scheduler code written wholly in Blood |
 | No-allocation runtime mode | Missing — fixed pools | kernel objects must come from static pools |
 | SMP | Working (kernel jobs + single user slots on APs) — ACPI/MADT parse, INIT-SIPI-SIPI trampoline, x2APIC IPIs, TLB shootdown, per-CPU LAPIC timer (0x82), per-CPU run queue/current slot, per-CPU TSS with its own `rsp0`, per-CPU `current_thread` via `gs`, and `runap N` hands a user slot to an AP which switches into it with its own TSS `rsp0` and the process CR3, runs the program in ring 3 and switches back on exit. New user slots go to the least-loaded AP and `balance` moves ready slots off an overloaded AP; the BSP still owns kernel threads and the shell. **Migrating a running slot is BLOCKED:** it needs a stop-the-slot IPI (a new vector, e.g. 0x84, delivered to the CPU that owns the slot) whose handler saves the full register frame and instruction pointer into the slot, releases the per-CPU kernel stack and TSS `rsp0`, marks the slot ready on the target CPU and switches that CPU away; then the target CPU must resume from the saved frame with the slot's CR3, re-arm `current_thread`/`owner`/`cpu`, and the TLB shootdown for the old CPU must be ordered before the new one runs the slot. The kernel has per-CPU current/owner tracking and the IPI machinery (0x81 TLB, 0x82 timer) but no context save/restore for a running user slot outside the interrupt return path | full multi-core user scheduling with preemptive balancing |
-| Dynamic ELF (`PT_INTERP`, relocations, ASLR) | Blocked — static ET_EXEC only, loaded at its linked `0x40000000`. A dynamic loader needs: parsing `PT_INTERP`/`PT_DYNAMIC` from the ELF program headers, mapping the interpreter, reading the dynamic section (DT_NEEDED/DT_STRTAB/DT_SYMTAB/DT_RELA/DT_RELASZ), applying RELA relocations over the mapped segments, filling the GOT/PLT, and a linker path plus shared-object pool in the VFS — none of that exists in the kernel or the image, and Blood 0.0.29 has no shared-library build mode for the target | libc-linked/distro binaries |
+| Dynamic ELF (`PT_INTERP`, relocations, ASLR) | Blocked — static ET_EXEC only, loaded at its linked `0x40000000`. A dynamic loader needs: parsing `PT_INTERP`/`PT_DYNAMIC` from the ELF program headers, mapping the interpreter, reading the dynamic section (DT_NEEDED/DT_STRTAB/DT_SYMTAB/DT_RELA/DT_RELASZ), applying RELA relocations over the mapped segments, filling the GOT/PLT, and a linker path plus shared-object pool in the VFS — none of that exists in the kernel or the image, and Blood 0.0.30 has no shared-library build mode for the target | libc-linked/distro binaries |
 
 | Kernel-fault recovery | Partial — kernel faults still panic and halt, but a *probe* of an address is recoverable: `bloodos_probe_read` (boot.S) marks `probe_active`, reads the qword and the exception handler compares the faulting RIP with the probe window; a hit rewrites the saved frame's RIP to the fixup label (the stub now passes the register frame as the 5th handler argument) instead of panicking, and the function returns 0. The `probe ADDR` shell command exercises it (a shell command continues to run afterwards). A general fixup table for arbitrary kernel faults and a setjmp-style recovery frame for Blood code are still missing | general kernel-fault recovery for Blood code |
 | Kernel-fault recovery | Blocked — kernel-mode faults still panic and halt; only user faults and COW resolution resume | recovering from kernel faults |

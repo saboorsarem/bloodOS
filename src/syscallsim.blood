@@ -34,7 +34,7 @@ fn err(code: i64) -> Response {
 /// A userspace simulation of a syscall dispatch table. It exercises the shape a
 /// kernel entry would have — number, three argument registers, value + errno — on
 /// top of the same process table and ring buffer the rest of Phase 1 uses.
-/// Pointer arguments (paths, buffers) are placeholders: Blood 0.0.29 has no user
+/// Pointer arguments (paths, buffers) are placeholders: Blood 0.0.30 has no user
 /// memory or raw register ABI to pass them through yet.
 pub struct KernelSim {
     procs: bloodos.proctable.ProcTable,

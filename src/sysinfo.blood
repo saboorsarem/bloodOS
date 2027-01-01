@@ -74,7 +74,7 @@ pub fn now_seconds() -> i64 needs { std.sys.Clock } {
 }
 
 /// Snapshot the host facts Phase 1 reports. `os_name` is a best effort from the
-/// environment; Blood 0.0.29 exposes no typed platform query.
+/// environment; Blood 0.0.30 exposes no typed platform query.
 pub fn snapshot() -> HostInfo needs { std.sys.Env, std.sys.Clock } {
     let path = env_or("PATH", "")
     let sep = if path.contains(";") && !path.contains(":") { ';' } else { ':' }

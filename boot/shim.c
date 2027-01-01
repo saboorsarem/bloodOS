@@ -3569,7 +3569,7 @@ int getppid(void) {
     return 0;
 }
 
-/* Blood 0.0.29's std.os queries uname(2) for host_arch_raw/host_cpu. The kernel
+/* Blood 0.0.30's std.os queries uname(2) for host_arch_raw/host_cpu. The kernel
  * is freestanding, so answer with the Linux x86-64 utsname shape it expects. */
 int uname(void *buf) {
     char *p = (char *)buf;
@@ -3577,7 +3577,7 @@ int uname(void *buf) {
     mem_zero(p, 390);
     mem_copy(p + 0, "Linux", 5);
     mem_copy(p + 65, "bloodos", 7);
-    mem_copy(p + 130, "0.0.29", 6);
+    mem_copy(p + 130, "0.0.30", 6);
     mem_copy(p + 195, "bloodOS", 7);
     mem_copy(p + 260, "x86_64", 6);
     return 0;

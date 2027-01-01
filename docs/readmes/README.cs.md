@@ -10,7 +10,7 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Licence: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.30-e11d3a" alt="Blood 0.0.30"></a>
 </p>
 
 <p align="center">
@@ -48,11 +48,11 @@
 
 ## Přehled
 
-bloodOS je pokus postavit operační systém v [Blood](https://github.com/anomalyco/blood) 0.0.29 a být přitom otevřený o tom, co toolchain umí a neumí vyjádřit. Repozitář je uspořádán do fází, každá má ověřitelné kritérium dokončení:
+bloodOS je pokus postavit operační systém v [Blood](https://github.com/anomalyco/blood) 0.0.30 a být přitom otevřený o tom, co toolchain umí a neumí vyjádřit. Repozitář je uspořádán do fází, každá má ověřitelné kritérium dokončení:
 
 1. **Základ uživatelského prostoru (`src/`)** — funkční CLI `bloodos`, knihovní moduly a 48 VM testů. Tento kód je čistý Blood, bez externích závislostí a bez FFI.
 2. **Jádro uživatelského prostoru a prototypy (`src/`)** — VFS v paměti, tabulka procesů, vrstva faktů hostitele, shell/pipeline engine a testovatelné prototypy datových struktur ve stylu jádra (first-fit alokátor, kruhový buffer, round-robin plánovač, tabulka dispatch systémových volání).
-3. **Bring-up bootovatelného jádra (`boot/`, `kernel/`, `user/`)** — skutečný obraz jádra x86-64, který se bootuje v QEMU přes multiboot ISO GRUB. Politika jádra — sériový shell, dispatch příkazů, VFS v paměti a rozhodování o vláknech — je Blood. Hardwarová hranice (boot stub, tabulky deskriptorů, stuby výjimek/časovače, přepínání kontextu a runtime shim) je záměrně jen minimem assembleru/C, protože Blood 0.0.29 nemá freestanding cíl, inline assembler ani volatilní přístup k surové paměti.
+3. **Bring-up bootovatelného jádra (`boot/`, `kernel/`, `user/`)** — skutečný obraz jádra x86-64, který se bootuje v QEMU přes multiboot ISO GRUB. Politika jádra — sériový shell, dispatch příkazů, VFS v paměti a rozhodování o vláknech — je Blood. Hardwarová hranice (boot stub, tabulky deskriptorů, stuby výjimek/časovače, přepínání kontextu a runtime shim) je záměrně jen minimem assembleru/C, protože Blood 0.0.30 nemá freestanding cíl, inline assembler ani volatilní přístup k surové paměti.
 
 Projekt odděluje dvě věci: **CLI `bloodos` v uživatelském prostoru** je běžný proces hostitele a hlásí `kernel none`; **obraz jádra** je samostatný artefakt sestavovaný z `kernel/` a `boot/`.
 
@@ -83,7 +83,7 @@ Projekt odděluje dvě věci: **CLI `bloodos` v uživatelském prostoru** je bě
 | | |
 |---|---|
 | Verze | `0.1.0` (experimentální; zatím žádné označené vydání) |
-| CLI uživatelského prostoru | Čistý Blood 0.0.29, nula závislostí, 48 VM testů |
+| CLI uživatelského prostoru | Čistý Blood 0.0.30, nula závislostí, 48 VM testů |
 | Obraz jádra | Bootovatelný `kernel.elf` x86-64 / ISO GRUB; jádro Blood + minimální boot hranice |
 | CI jádra | Check, lint, build, ISO, skriptovaný QEMU boot (`-smp 2`) |
 | Licence | MIT (pouze originální kód — viz [Licence](#licence)) |
@@ -92,15 +92,15 @@ Projekt odděluje dvě věci: **CLI `bloodos` v uživatelském prostoru** je bě
 
 ### Předpoklady
 
-- **Blood 0.0.29** (připnuto v `package.blood` a `kernel/package.blood`)
+- **Blood 0.0.30** (připnuto v `package.blood` a `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) pro nativní linkování a assembler jádra
 - **Pro obraz jádra:** QEMU (`qemu-system-x86_64`) a pro ISO `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Instalace Blood 0.0.29:
+Instalace Blood 0.0.30:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.29
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.30
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.29
+toolchain     Blood 0.0.30
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -248,7 +248,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.30, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -285,7 +285,7 @@ docs/
   screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.30 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -326,7 +326,7 @@ Workflow jádra (`.github/workflows/kernel.yml`) zkontroluje a prolintuje balí�
 
 ## Omezení
 
-**Mezery toolchainu (Blood 0.0.29)**
+**Mezery toolchainu (Blood 0.0.30)**
 
 - Žádný freestanding/bare-metal cíl; Blood cílí na hostitelské platformy a linkuje runtime.
 - Žádný inline assembler ani privilegované intrinsics pro tabulky deskriptorů, trapy, tabulky stránek nebo vstup `syscall`.
@@ -354,7 +354,7 @@ Issues a pull requesty jsou vítány. Před otevřením PR:
 
 1. Spusťte brány uživatelského prostoru (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Pro změny jádra spusťte check/lint jádra a boot test v QEMU, nebo potvrďte, že workflow `Kernel` projde.
-3. Udržujte tvrzení vázaná na kód a testy; pokud Blood 0.0.29 něco neumí vyjádřit, zdokumentujte to v [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md), místo abyste to obcházeli kopírovaným nebo vypůjčeným kódem.
+3. Udržujte tvrzení vázaná na kód a testy; pokud Blood 0.0.30 něco neumí vyjádřit, zdokumentujte to v [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md), místo abyste to obcházeli kopírovaným nebo vypůjčeným kódem.
 4. Nepřidávejte kód zkopírovaný z jádra Linux nebo jiných projektů; Linux je studován pouze jako referrence jen pro čtení pro tvar rozhraní.
 
 ## Licence

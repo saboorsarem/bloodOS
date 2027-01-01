@@ -10,7 +10,7 @@
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/linux.yml/badge.svg" alt="Linux CI"></a>
   <a href="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml"><img src="https://github.com/saboorsarem/bloodOS/actions/workflows/kernel.yml/badge.svg" alt="Kernel CI"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Licencja: MIT"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.29-e11d3a" alt="Blood 0.0.29"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.30-e11d3a" alt="Blood 0.0.30"></a>
 </p>
 
 <p align="center">
@@ -48,11 +48,11 @@
 
 ## Przegląd
 
-bloodOS to próba zbudowania systemu operacyjnego w [Blood](https://github.com/anomalyco/blood) 0.0.29 przy jawnym wskazaniu, co łańcuch narzędzi może, a czego nie może wyrazić. Repozytorium jest podzielone na etapy, każdy z weryfikowalnym kryterium zakończenia:
+bloodOS to próba zbudowania systemu operacyjnego w [Blood](https://github.com/anomalyco/blood) 0.0.30 przy jawnym wskazaniu, co łańcuch narzędzi może, a czego nie może wyrazić. Repozytorium jest podzielone na etapy, każdy z weryfikowalnym kryterium zakończenia:
 
 1. **Baza przestrzeni użytkownika (`src/`)** — działające CLI `bloodos`, moduły biblioteczne i 48 testów VM. Ten kod to czysty Blood, bez zewnętrznych zależności i bez FFI.
 2. **Rdzeń przestrzeni użytkownika i prototypy (`src/`)** — VFS w pamięci, tabela procesów, warstwa faktów hosta, silnik powłoki/potoków oraz testowalne prototypy struktur danych w stylu jądra (alokator first-fit, bufor pierścieniowy, scheduler round-robin, tabela dyspozycji wywołań systemowych).
-3. **Bring-up bootowalnego jądra (`boot/`, `kernel/`, `user/`)** — prawdziwy obraz jądra x86-64 startujący w QEMU przez ISO multiboot GRUB. Polityka jądra — powłoka szeregowa, dyspozycja poleceń, VFS w pamięci i decyzje o wątkach — to Blood. Granica sprzętowa (stub rozruchu, tablice deskryptorów, stuby wyjątków/timera, przełączanie kontekstu i shim runtime) jest celowo minimalnym zestawem asemblera/C, ponieważ Blood 0.0.29 nie ma celu freestanding, asemblera inline ani ulotnego dostępu do surowej pamięci.
+3. **Bring-up bootowalnego jądra (`boot/`, `kernel/`, `user/`)** — prawdziwy obraz jądra x86-64 startujący w QEMU przez ISO multiboot GRUB. Polityka jądra — powłoka szeregowa, dyspozycja poleceń, VFS w pamięci i decyzje o wątkach — to Blood. Granica sprzętowa (stub rozruchu, tablice deskryptorów, stuby wyjątków/timera, przełączanie kontekstu i shim runtime) jest celowo minimalnym zestawem asemblera/C, ponieważ Blood 0.0.30 nie ma celu freestanding, asemblera inline ani ulotnego dostępu do surowej pamięci.
 
 Projekt rozdziela dwie rzeczy: **CLI `bloodos` w przestrzeni użytkownika** jest zwykłym procesem hosta i zgłasza `kernel none`; **obraz jądra** to osobny artefakt budowany z `kernel/` i `boot/`.
 
@@ -83,7 +83,7 @@ Projekt rozdziela dwie rzeczy: **CLI `bloodos` w przestrzeni użytkownika** jest
 | | |
 |---|---|
 | Wersja | `0.1.0` (eksperymentalna; brak oznaczonego wydania) |
-| CLI przestrzeni użytkownika | Czysty Blood 0.0.29, zero zależności, 48 testów VM |
+| CLI przestrzeni użytkownika | Czysty Blood 0.0.30, zero zależności, 48 testów VM |
 | Obraz jądra | Bootowalny `kernel.elf` x86-64 / ISO GRUB; jądro Blood + minimalna granica rozruchu |
 | CI jądra | Check, lint, build, ISO, skryptowy rozruch QEMU (`-smp 2`) |
 | Licencja | MIT (tylko oryginalny kod — zobacz [Licencja](#licencja)) |
@@ -92,15 +92,15 @@ Projekt rozdziela dwie rzeczy: **CLI `bloodos` w przestrzeni użytkownika** jest
 
 ### Wymagania wstępne
 
-- **Blood 0.0.29** (przypięty w `package.blood` i `kernel/package.blood`)
+- **Blood 0.0.30** (przypięty w `package.blood` i `kernel/package.blood`)
 - **Clang/LLD** (Clang 16+) do natywnego linkowania i asemblacji jądra
 - **Dla obrazu jądra:** QEMU (`qemu-system-x86_64`) oraz do ISO `grub-mkrescue` (`grub-pc-bin`, `xorriso`, `mtools`)
 
-Instalacja Blood 0.0.29:
+Instalacja Blood 0.0.30:
 
 ```sh
-curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh
-sh /tmp/install.sh --version 0.0.29
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh
+sh /tmp/install.sh --version 0.0.30
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
@@ -124,7 +124,7 @@ bash tests/integration.sh ./bloodos    # shell integration suite
 ```text
 bloodOS 0.1.0 (phase-1-dev)
 stage         Phase 1: pure-Blood userspace core and prototypes - not a bootable kernel
-toolchain     Blood 0.0.29
+toolchain     Blood 0.0.30
 ...
 kernel        none: Phase 1 runs as a normal process on the host OS
 ```
@@ -248,7 +248,7 @@ boot/
   shim.c                 Freestanding hardware boundary: serial, IDT/PIC/PIT, paging, syscalls, SMP, panic
   linker.ld              Kernel link layout (1 MiB)
 kernel/
-  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.29, explicit FFI boundary symbols)
+  package.blood          Blood kernel package (bloodos.kernel, Blood 0.0.30, explicit FFI boundary symbols)
   src/kernel.blood       Blood kernel: entry, serial shell, command dispatch, in-memory VFS, scheduler policy
 user/
   init.S                 Static ELF64 user program (syscall-based init) loaded by `run 12`
@@ -285,7 +285,7 @@ docs/
   screenshots/           Kernel shell capture used in this README
 tests/
   integration.sh         Shell smoke suite over the built CLI
-GAP_ANALYSIS.md          Capability gaps in Blood 0.0.29 and what remains blocked
+GAP_ANALYSIS.md          Capability gaps in Blood 0.0.30 and what remains blocked
 CHANGELOG.md             Change history
 ```
 
@@ -326,7 +326,7 @@ Pełne fazy, kryteria zakończenia i blokady są w [docs/ROADMAP.md](../../docs/
 
 ## Ograniczenia
 
-**Luki łańcucha narzędzi (Blood 0.0.29)**
+**Luki łańcucha narzędzi (Blood 0.0.30)**
 
 - Brak celu freestanding/bare-metal; Blood celuje w platformy hosta i linkuje runtime.
 - Brak asemblera inline ani uprzywilejowanych intrinsics dla tablic deskryptorów, pułapek, tablic stron lub wejścia `syscall`.
@@ -354,7 +354,7 @@ Zgłoszenia i pull requesty są mile widziane. Przed otwarciem PR:
 
 1. Uruchom bramki przestrzeni użytkownika (`blood check`, `blood lint src/`, `blood test --engine vm --all-reaching`, `bash tests/integration.sh ./bloodos`).
 2. Dla zmian w jądrze uruchom check/lint jądra i test rozruchu QEMU albo potwierdź, że workflow `Kernel` przechodzi.
-3. Utrzymuj twierdzenia powiązane z kodem i testami; jeśli Blood 0.0.29 czegoś nie wyraża, udokumentuj to w [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) zamiast obchodzić skopiowanym lub pożyczonym kodem.
+3. Utrzymuj twierdzenia powiązane z kodem i testami; jeśli Blood 0.0.30 czegoś nie wyraża, udokumentuj to w [GAP_ANALYSIS.md](../../GAP_ANALYSIS.md) zamiast obchodzić skopiowanym lub pożyczonym kodem.
 4. Nie dodawaj kodu skopiowanego z jądra Linux ani innych projektów; Linux jest studiowany wyłącznie jako referencja tylko do odczytu dla kształtu interfejsów.
 
 ## Licencja

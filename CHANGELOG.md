@@ -12,7 +12,7 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
-- Upgraded the pinned Blood toolchain to `0.0.29` (`package.blood`, `kernel/package.blood`); README, localized READMEs, docs, CI workflows, `src/version.blood` and the cover now reference `0.0.29`.
+- Upgraded the pinned Blood toolchain to `0.0.30` (`package.blood`, `kernel/package.blood`); README, localized READMEs, docs, CI workflows, `src/version.blood` and the cover now reference `0.0.30`. Blood 0.0.30 is a point release with no `std`/`pkg` signature changes.
 
 ### Documentation
 
