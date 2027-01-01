@@ -458,6 +458,7 @@ static u16 nvme_iosq_tail[2] = {0, 0}, nvme_iocq_head[2] = {0, 0}, nvme_iocq_pha
 static u32 nvme_stride = 4;
 static int nvme_online = 0;
 static u64 nvme_nsze = 0;
+static u32 nvme_nsid = 1;
 static u32 nvme_next_q = 0;       /* rotates sectors over the two IO queue pairs */
 #define NVME_IO_QUEUES 2
 
@@ -530,7 +531,7 @@ static int nvme_sector(int write, u64 lba, const u8 *in, u8 *out) {
     for (u64 i = 0; i < 512; i++) nvme_buf[i] = write ? in[i] : 0;
     __sync_synchronize();
     u32 qid = 1 + (nvme_next_q++ % NVME_IO_QUEUES);
-    if (nvme_cmd((u16)qid, write ? 0x01u : 0x02u, 1, (u64)nvme_buf, (u32)lba, (u32)(lba >> 32), 0, 0) != 1) return 0;
+    if (nvme_cmd((u16)qid, write ? 0x01u : 0x02u, nvme_nsid, (u64)nvme_buf, (u32)lba, (u32)(lba >> 32), 0, 0) != 1) return 0;
     if (!write) for (u64 i = 0; i < 512; i++) out[i] = nvme_buf[i];
     return 1;
 }
@@ -655,11 +656,30 @@ static void nvme_boot(void) {
     nvme_hex32((u32)bar);
     nvme_puts("\n");
 
-    /* Identify Namespace 1: NSZE (bytes 0-7) is zero when the namespace is idle. */
-    if (nvme_cmd(0, 0x06, 1, (u64)nvme_buf, 0, 0, 0, 0) == 1) {
+    /* Active Namespace ID list (CNS=2): pick the first active namespace. */
+    if (nvme_cmd(0, 0x06, 0, (u64)nvme_buf, 2u, 0, 0, 0) == 1) {
+        u32 ids[8];
+        u32 found = 0;
+        for (u32 i = 0; i < 1024u && found < 8u; i++) {
+            u32 id = *(volatile u32 *)(nvme_buf + i * 4);
+            if (id != 0) ids[found++] = id;
+        }
+        if (found > 0) nvme_nsid = ids[0];
+        nvme_puts("[nvme] active namespaces:");
+        for (u32 i = 0; i < found; i++) {
+            nvme_puts(" ");
+            nvme_dec(ids[i]);
+        }
+        nvme_puts("\n");
+    }
+
+    /* Identify the chosen namespace: NSZE (bytes 0-7) is zero when it is idle. */
+    if (nvme_cmd(0, 0x06, nvme_nsid, (u64)nvme_buf, 0, 0, 0, 0) == 1) {
         u64 nsze = *(volatile u64 *)nvme_buf;
         nvme_nsze = nsze;
-        nvme_puts("[nvme] namespace 1 active, sectors ");
+        nvme_puts("[nvme] namespace ");
+        nvme_dec(nvme_nsid);
+        nvme_puts(" active, sectors ");
         nvme_dec(nsze);
         nvme_puts("\n");
     }
@@ -667,7 +687,7 @@ static void nvme_boot(void) {
         nvme_puts("[nvme] msi-x vector 0x83 prepared\n");
     }
 
-    if (nvme_cmd(1, 0x02, 1, (u64)nvme_buf, 1u, 0, 0, 0) != 1) {
+    if (nvme_cmd(1, 0x02, nvme_nsid, (u64)nvme_buf, 1u, 0, 0, 0) != 1) {
         nvme_puts("[nvme] read failed\n");
         return;
     }

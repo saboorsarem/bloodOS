@@ -39,6 +39,10 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **NVMe active-namespace list:** Identify (CNS=2) at boot enumerates the active namespace
+  IDs, prints `[nvme] active namespaces: ...` and uses the first one for all I/O instead
+  of a hardcoded namespace 1.
+
 - **Framebuffer graphics primitives:** 1024×768×32 back buffer, `fb_rect`/`fb_line`/
   scaled `fb_text` and `fb_flip`; new `fb` shell command draws a demo frame and
   `scripts/run-kbd-test.sh` asserts the screendump gains ink.
