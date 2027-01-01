@@ -272,6 +272,14 @@ Known limits: contexts are built with 32-byte strides (QEMU models CSZ=1 control
 that way and CSZ=0 hardware agrees), there is no hot-plug or port-change handling, no
 hub traversal and the driver only consumes the six-key boot report.
 
+### IPv4, UDP and DHCP
+
+Above the polled e1000: an IPv4 header builder with checksums, a UDP send/receive pair
+and a DHCP client. `net dhcp` does DISCOVER → OFFER → REQUEST → ACK against QEMU's
+user-mode DHCP server and prints `net: dhcp ip 10.0.2.15/255.255.255.0 gw 10.0.2.2
+dns 10.0.2.3`; `net udp` resolves the gateway with ARP, sends a DNS query and waits for
+the reply. Waits are tick based (`timer_ticks`), everything is polled.
+
 ### USB hot-plug and hubs
 
 PORTSC connect status is checked on every poll: a disconnect disables the slot, a

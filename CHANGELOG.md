@@ -39,6 +39,11 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **IPv4, UDP and a DHCP client over the e1000:** `net dhcp` runs DISCOVER → OFFER →
+  REQUEST → ACK and prints the lease (ip/mask/gw/dns); `net udp` sends a DNS query over
+  UDP to the DHCP resolver and reports the reply. `scripts/run-net-test.sh` boots QEMU's
+  user-mode network and asserts ARP, the DHCP lease and the UDP round trip.
+
 - **USB hot-plug and hub support (xHCI):** PORTSC connect polling drops a removed keyboard
   and re-enumerates a re-plugged one without a reboot (`scripts/run-usb-hotplug-test.sh`),
   and a USB hub is enumerated, its ports powered, its downstream port status polled and the

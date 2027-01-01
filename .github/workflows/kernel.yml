@@ -85,6 +85,12 @@ jobs:
           set -euo pipefail
           bash scripts/run-usb-hub-test.sh
 
+      - name: Boot in QEMU (e1000 ARP, DHCP and UDP round trip)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-net-test.sh
+
       - name: Boot in QEMU (NVMe controller + sector read)
         if: always()
         run: |

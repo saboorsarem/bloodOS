@@ -1589,6 +1589,321 @@ u64 bloodos_net_rx_count(void) { return e1000_rx_count; }
 u64 bloodos_net_tx_count(void) { return e1000_tx_count; }
 u64 bloodos_net_online(void) { return (u64)e1000_online; }
 
+/* --- IPv4, UDP and a DHCP client on top of the polled e1000 ------------- */
+/* The address block defaults to QEMU's user-mode network (10.0.2.15/24, gateway
+ * 10.0.2.2) and is replaced by whatever DHCP hands out. Sending is one UDP
+ * datagram at a time: Ethernet + IPv4 + UDP with both checksums. Receiving
+ * polls the RX ring for a UDP datagram addressed to the port we ask for. */
+
+static u32 net_ip = 0x0a00020fu;     /* 10.0.2.15 */
+static u32 net_mask = 0xffffff00u;   /* 255.255.255.0 */
+static u32 net_gw = 0x0a000202u;     /* 10.0.2.2 */
+static u32 net_dns = 0x0a000203u;    /* 10.0.2.3 */
+static int net_dhcp_ok = 0;
+static u16 net_ident = 1;
+static volatile u64 timer_ticks;
+static const u8 net_bcast_mac[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+
+static void net_put16(u8 *p, u32 v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
+static void net_put32(u8 *p, u32 v) {
+    p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v;
+}
+static u32 net_ip4(const u8 *p) {
+    return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | (u32)p[3];
+}
+
+static u32 net_sum(const u8 *d, u32 n, u32 sum) {
+    for (u32 i = 0; i + 1 < n; i += 2) sum += ((u32)d[i] << 8) | d[i + 1];
+    if ((n & 1u) != 0) sum += (u32)d[n - 1] << 8;
+    while ((sum >> 16) != 0) sum = (sum & 0xFFFFu) + (sum >> 16);
+    return sum;
+}
+
+static void net_ip_text(u32 ip) {
+    char b[20];
+    u32 o[4];
+    o[0] = (ip >> 24) & 0xFFu; o[1] = (ip >> 16) & 0xFFu;
+    o[2] = (ip >> 8) & 0xFFu; o[3] = ip & 0xFFu;
+    u32 n = 0;
+    for (u32 i = 0; i < 4; i++) {
+        char tmp[4];
+        u32 t = 0, v = o[i];
+        if (v == 0) { tmp[t++] = '0'; }
+        while (v > 0) { tmp[t++] = (char)('0' + (v % 10u)); v /= 10u; }
+        while (t > 0) b[n++] = tmp[--t];
+        if (i != 3) b[n++] = '.';
+    }
+    b[n] = 0;
+    net_puts(b);
+}
+
+static int net_udp_send(u32 dst_ip, const u8 *dst_mac, u16 sport, u16 dport, const u8 *data, u32 len) {
+    if (!e1000_online || len > 1400u) return 0;
+    u8 frame[1514];
+    u32 total = 14u + 20u + 8u + len;
+    for (u32 i = 0; i < total; i++) frame[i] = 0;
+    for (u32 i = 0; i < 6; i++) frame[i] = dst_mac[i];
+    for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
+    frame[12] = 0x08;
+    frame[13] = 0x00;
+    u8 *ip = frame + 14;
+    ip[0] = 0x45;
+    net_put16(ip + 2, 20u + 8u + len);
+    net_put16(ip + 4, net_ident++);
+    net_put16(ip + 6, 0x4000u);
+    ip[8] = 64;
+    ip[9] = 17;
+    net_put32(ip + 12, net_ip);
+    net_put32(ip + 16, dst_ip);
+    net_put16(ip + 10, (u32)(~net_sum(ip, 20, 0) & 0xFFFFu));
+    u8 *udp = ip + 20;
+    net_put16(udp + 0, sport);
+    net_put16(udp + 2, dport);
+    net_put16(udp + 4, 8u + len);
+    for (u32 i = 0; i < len; i++) udp[8 + i] = data[i];
+    u8 pseudo[12];
+    net_put32(pseudo, net_ip);
+    net_put32(pseudo + 4, dst_ip);
+    pseudo[8] = 0;
+    pseudo[9] = 17;
+    net_put16(pseudo + 10, 8u + len);
+    u32 s = net_sum(pseudo, 12, 0);
+    s = net_sum(udp, 8u + len, s);
+    u16 ck = (u16)(~s & 0xFFFFu);
+    if (ck == 0) ck = 0xFFFFu;
+    net_put16(udp + 6, ck);
+    return net_tx(frame, total < 60u ? 60u : total);
+}
+
+/* Poll the RX ring for a UDP datagram addressed to `dport`. */
+static u32 net_udp_recv(u16 dport, u8 *data, u32 maxlen, u32 *src_ip, u16 *sport, u64 ticks) {
+    u8 rx[2048];
+    u64 start = timer_ticks;
+    while (timer_ticks - start < ticks) {
+        u32 len = net_rx(rx);
+        if (len < 42u) continue;
+        if (rx[12] != 0x08u || rx[13] != 0x00u) continue;
+        u8 *ip = rx + 14;
+        if ((ip[0] >> 4) != 4u || ip[9] != 17u) continue;
+        u32 ihl = (u32)(ip[0] & 0x0Fu) * 4u;
+        if (ihl < 20u || 14u + ihl + 8u > len) continue;
+        u8 *udp = ip + ihl;
+        if ((u16)((udp[2] << 8) | udp[3]) != dport) continue;
+        u32 ulen = (u32)((udp[4] << 8) | udp[5]);
+        if (ulen < 8u) continue;
+        u32 dlen = ulen - 8u;
+        if (dlen > maxlen) dlen = maxlen;
+        for (u32 i = 0; i < dlen; i++) data[i] = udp[8 + i];
+        if (src_ip) *src_ip = net_ip4(ip + 12);
+        if (sport) *sport = (u16)((udp[0] << 8) | udp[1]);
+        return dlen;
+    }
+    return 0;
+}
+
+static u32 dhcp_build(u8 *p, u32 xid, u8 msgtype, u32 req_ip, u32 server) {
+    for (u32 i = 0; i < 320u; i++) p[i] = 0;
+    p[0] = 1;      /* BOOTREQUEST */
+    p[1] = 1;      /* ethernet */
+    p[2] = 6;      /* hardware address length */
+    p[3] = 0;
+    net_put32(p + 4, xid);
+    net_put16(p + 10, 0x8000u);   /* broadcast replies */
+    for (u32 i = 0; i < 6; i++) p[28 + i] = e1000_mac[i];
+    p[236] = 0x63; p[237] = 0x82; p[238] = 0x53; p[239] = 0x63;
+    u32 o = 240;
+    p[o++] = 53; p[o++] = 1; p[o++] = msgtype;
+    if (req_ip != 0) {
+        p[o++] = 50; p[o++] = 4;
+        net_put32(p + o, req_ip);
+        o += 4;
+    }
+    if (server != 0) {
+        p[o++] = 54; p[o++] = 4;
+        net_put32(p + o, server);
+        o += 4;
+    }
+    p[o++] = 55; p[o++] = 3; p[o++] = 1; p[o++] = 3; p[o++] = 6;
+    p[o++] = 255;
+    return o;
+}
+
+static void dhcp_parse(const u8 *p, u32 len, u8 *msgtype, u32 *yiaddr, u32 *server, u32 *mask, u32 *gw, u32 *dns) {
+    *msgtype = 0;
+    *yiaddr = net_ip4(p + 16);
+    *server = 0;
+    *mask = 0;
+    *gw = 0;
+    *dns = 0;
+    u32 o = 240;
+    while (o + 2u <= len) {
+        u8 code = p[o];
+        if (code == 255u) break;
+        if (code == 0) { o++; continue; }
+        u8 l = p[o + 1];
+        if (o + 2u + l > len) break;
+        if (code == 53u && l >= 1u) *msgtype = p[o + 2];
+        else if (code == 54u && l >= 4u) *server = net_ip4(p + o + 2);
+        else if (code == 1u && l >= 4u) *mask = net_ip4(p + o + 2);
+        else if (code == 3u && l >= 4u) *gw = net_ip4(p + o + 2);
+        else if (code == 6u && l >= 4u) *dns = net_ip4(p + o + 2);
+        o += 2u + l;
+    }
+}
+
+static int dhcp_wait(u32 xid, u8 want, u8 *msgtype, u32 *yiaddr, u32 *server, u32 *mask, u32 *gw, u32 *dns) {
+    u8 buf[512];
+    for (u32 tries = 0; tries < 4u; tries++) {
+        u32 n = net_udp_recv(68, buf, sizeof(buf), 0, 0, 400u);
+        if (n < 240u) continue;
+        if (net_ip4(buf + 4) != xid) continue;
+        u8 mt = 0;
+        u32 yi = 0, srv = 0, mk = 0, g = 0, dn = 0;
+        dhcp_parse(buf, n, &mt, &yi, &srv, &mk, &g, &dn);
+        if (mt != want) continue;
+        *msgtype = mt;
+        *yiaddr = yi;
+        *server = srv;
+        *mask = mk;
+        *gw = g;
+        *dns = dn;
+        return 1;
+    }
+    return 0;
+}
+
+/* DHCP DISCOVER -> OFFER -> REQUEST -> ACK. Addresses land in the statics. */
+static int net_dhcp_run(void) {
+    if (!e1000_online) return 0;
+    u32 xid = 0x424c0000u | (u32)(net_ident++);
+    u8 pkt[320];
+    u8 mt = 0;
+    u32 yi = 0, srv = 0, mask = 0, gw = 0, dns = 0;
+    u32 n = dhcp_build(pkt, xid, 1, 0, 0);
+    if (!net_udp_send(0xFFFFFFFFu, net_bcast_mac, 68, 67, pkt, n)) return 0;
+    if (!dhcp_wait(xid, 2, &mt, &yi, &srv, &mask, &gw, &dns)) return 0;
+    net_puts("[net] dhcp offer ");
+    net_ip_text(yi);
+    net_puts("\n");
+    n = dhcp_build(pkt, xid, 3, yi, srv);
+    if (!net_udp_send(0xFFFFFFFFu, net_bcast_mac, 68, 67, pkt, n)) return 0;
+    if (!dhcp_wait(xid, 5, &mt, &yi, &srv, &mask, &gw, &dns)) return 0;
+    if (yi != 0) net_ip = yi;
+    if (mask != 0) net_mask = mask;
+    if (gw != 0) net_gw = gw;
+    if (dns != 0) net_dns = dns;
+    net_dhcp_ok = 1;
+    net_puts("[net] dhcp ack ");
+    net_ip_text(net_ip);
+    net_puts(" mask ");
+    net_ip_text(net_mask);
+    net_puts(" gw ");
+    net_ip_text(net_gw);
+    net_puts(" dns ");
+    net_ip_text(net_dns);
+    net_puts("\n");
+    return 1;
+}
+
+/* Resolve a next hop through ARP so unicast UDP has somewhere to go. */
+static int net_gw_mac_ready(u8 *out_mac) {
+    u8 frame[64];
+    for (u32 i = 0; i < 64; i++) frame[i] = 0;
+    for (u32 i = 0; i < 6; i++) frame[i] = 0xFF;
+    for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
+    frame[12] = 0x08; frame[13] = 0x06;
+    frame[14] = 0x00; frame[15] = 0x01;
+    frame[16] = 0x08; frame[17] = 0x00;
+    frame[18] = 6; frame[19] = 4;
+    frame[20] = 0x00; frame[21] = 0x01;
+    for (u32 i = 0; i < 6; i++) frame[22 + i] = e1000_mac[i];
+    net_put32(frame + 28, net_ip);
+    net_put32(frame + 38, net_gw);
+    if (!net_tx(frame, 60)) return 0;
+    u8 rx[2048];
+    for (u32 spin = 0; spin < 3000000u; spin++) {
+        u32 len = net_rx(rx);
+        if (len >= 42u && rx[12] == 0x08u && rx[13] == 0x06u && rx[20] == 0 && rx[21] == 2) {
+            if (net_ip4(rx + 28) == net_gw) {
+                for (u32 i = 0; i < 6; i++) out_mac[i] = rx[22 + i];
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Send a DNS A query for example.com to the DHCP resolver and wait for the
+ * reply: one UDP datagram out, one UDP datagram back. Returns the reply size. */
+static u32 net_udp_dns_probe(void) {
+    if (!e1000_online) return 0;
+    u8 mac[6];
+    if (!net_gw_mac_ready(mac)) {
+        net_puts("[net] udp: no ARP answer for the gateway\n");
+        return 0;
+    }
+    u8 q[64];
+    for (u32 i = 0; i < 64u; i++) q[i] = 0;
+    u16 id = net_ident++;
+    net_put16(q + 0, id);
+    net_put16(q + 2, 0x0100u);   /* recursion desired */
+    net_put16(q + 4, 1);         /* one question */
+    u32 o = 12;
+    q[o++] = 7;
+    const char *name = "example";
+    for (u32 i = 0; i < 7; i++) q[o++] = (u8)name[i];
+    q[o++] = 3;
+    const char *tld = "com";
+    for (u32 i = 0; i < 3; i++) q[o++] = (u8)tld[i];
+    q[o++] = 0;
+    net_put16(q + o, 1); o += 2;   /* QTYPE A */
+    net_put16(q + o, 1); o += 2;   /* QCLASS IN */
+    if (!net_udp_send(net_dns, mac, 40000 + (id & 0x3FFu), 53, q, o)) {
+        net_puts("[net] udp: send failed\n");
+        return 0;
+    }
+    net_puts("[net] udp: sent ");
+    char nb[8];
+    u32 t = 0, v = o;
+    while (v > 0) { nb[t++] = (char)('0' + (v % 10u)); v /= 10u; }
+    char ob[8];
+    for (u32 i = 0; i < t; i++) ob[i] = nb[t - 1 - i];
+    ob[t] = 0;
+    net_puts(ob);
+    net_puts(" bytes to ");
+    net_ip_text(net_dns);
+    net_puts(":53\n");
+    u8 buf[600];
+    u32 src = 0;
+    u16 sp = 0;
+    u32 n = net_udp_recv(40000 + (id & 0x3FFu), buf, sizeof(buf), &src, &sp, 600u);
+    if (n == 0) {
+        net_puts("[net] udp: no reply\n");
+        return 0;
+    }
+    net_puts("[net] udp: reply ");
+    u32 u = 0, w = n;
+    char rb[8];
+    if (w == 0) rb[u++] = '0';
+    while (w > 0) { rb[u++] = (char)('0' + (w % 10u)); w /= 10u; }
+    char rb2[8];
+    for (u32 i = 0; i < u; i++) rb2[i] = rb[u - 1 - i];
+    rb2[u] = 0;
+    net_puts(rb2);
+    net_puts(" bytes from ");
+    net_ip_text(src);
+    net_puts("\n");
+    return (u32)n;
+}
+
+u64 bloodos_net_dhcp(void) { return (u64)net_dhcp_run(); }
+u64 bloodos_net_ip(void) { return (u64)net_ip; }
+u64 bloodos_net_mask(void) { return (u64)net_mask; }
+u64 bloodos_net_gw(void) { return (u64)net_gw; }
+u64 bloodos_net_dns(void) { return (u64)net_dns; }
+u64 bloodos_net_dhcp_ok(void) { return (u64)net_dhcp_ok; }
+u64 bloodos_net_udp_dns(void) { return (u64)net_udp_dns_probe(); }
+
 i64 bloodos_serial_getc(void) {
     xhci_kbd_poll();
     if (kbd_tail != kbd_head) {

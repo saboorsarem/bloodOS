@@ -46,6 +46,12 @@ extern service Console {
     fn net_mac(i: u64) -> u64 = "bloodos_net_mac"
     fn net_arp() -> u64 = "bloodos_net_arp"
     fn net_arp_ip() -> u64 = "bloodos_net_arp_ip"
+    fn net_dhcp() -> u64 = "bloodos_net_dhcp"
+    fn net_ip() -> u64 = "bloodos_net_ip"
+    fn net_mask() -> u64 = "bloodos_net_mask"
+    fn net_gw() -> u64 = "bloodos_net_gw"
+    fn net_dns() -> u64 = "bloodos_net_dns"
+    fn net_udp_dns() -> u64 = "bloodos_net_udp_dns"
     fn fb_demo() -> u64 = "bloodos_fb_demo"
 }
 
@@ -85,6 +91,16 @@ fn out_u64(value: u64) needs { Console } {
         }
     }
     let _ = Console.write(digits[i..24])
+}
+
+fn out_ip(ip: u64) needs { Console } {
+    out_u64((ip >> 24) & 255)
+    out(".")
+    out_u64((ip >> 16) & 255)
+    out(".")
+    out_u64((ip >> 8) & 255)
+    out(".")
+    out_u64(ip & 255)
 }
 
 struct Buff {
@@ -968,7 +984,30 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
         }
     } else if same_token(line, t0, "net") {
         let sub = token(line, len, 1)
-        if same_token(line, sub, "arp") {
+        if same_token(line, sub, "dhcp") {
+            if Console.net_dhcp() == 1 {
+                out("net: dhcp ip ")
+                out_ip(Console.net_ip())
+                out("/")
+                out_ip(Console.net_mask())
+                out(" gw ")
+                out_ip(Console.net_gw())
+                out(" dns ")
+                out_ip(Console.net_dns())
+                out("\n")
+            } else {
+                out("net: dhcp failed\n")
+            }
+        } else if same_token(line, sub, "udp") {
+            let n = Console.net_udp_dns()
+            if n > 0 {
+                out("net: udp round trip ok, ")
+                out_u64(n)
+                out(" bytes back\n")
+            } else {
+                out("net: udp no reply\n")
+            }
+        } else if same_token(line, sub, "arp") {
             if Console.net_arp() == 1 {
                 let ip = Console.net_arp_ip()
                 out("net: ARP reply from ")
