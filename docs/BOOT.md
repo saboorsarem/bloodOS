@@ -290,9 +290,11 @@ stages themselves (`BOOTX64.EFI`, `boot.img`/`core.img`) are still installed by 
 through `tools/install-disk.sh`; the kernel has no GRUB binaries and no copy of its own
 ELF image to place on the ESP. An in-tree PE32+ EFI loader was written and embedded
 (`clang --target=x86_64-unknown-windows` plus `lld-link /subsystem:efi_application`) and the
-installer wrote it with the flat kernel image; OVMF finds the ESP and logs `starting
-Boot0002` but the image does not run (it has no `.reloc` directory), so the attempt was
-reverted and the host tools remain the supported install path.
+installer wrote it with the flat kernel image. Without a `.reloc` directory OVMF never ran it;
+a volatile table of function pointers gave the image a `.reloc` section and OVMF then executed
+it once (the page fault it hit was a bug in the loader, not in the image format), but after
+that fix the firmware fell through to the next boot option without running it. The attempts
+were reverted and the host tools remain the supported install path.
 
 ### TCP
 
