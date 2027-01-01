@@ -11,6 +11,7 @@ typedef unsigned short u16;
 typedef unsigned int u32;
 typedef unsigned long long u64;
 typedef long long i64;
+typedef int i32;
 typedef unsigned long usize;
 
 static void mem_zero(void *p, usize n);
@@ -1420,6 +1421,12 @@ static u16 e1000_eeprom(u32 addr) {
 }
 
 static void net_puts(const char *text) { bloodos_serial_puts(text); }
+static void net_puts_char(char c) {
+    char b[2];
+    b[0] = c;
+    b[1] = 0;
+    bloodos_serial_puts(b);
+}
 
 
 static void net_mac(const u8 *mac) {
@@ -1880,32 +1887,84 @@ u64 bloodos_net_dns(void) { return (u64)net_dns; }
 u64 bloodos_net_dhcp_ok(void) { return (u64)net_dhcp_ok; }
 u64 bloodos_net_udp_dns(void) { return (u64)net_udp_dns_probe(); }
 
-/* --- TCP client with a tiny socket-shaped API --------------------------- */
-/* One connection at a time: SYN / SYN-ACK / ACK, a data segment with a
- * retransmission timer, in-order receive with ACKs back to the peer and a FIN
- * handshake on close. Everything is polled from the shell. */
+/* --- TCP socket table ---------------------------------------------------- */
+/* Up to TCP_SOCKS connections live in one table. A listener keeps a backlog:
+ * an incoming SYN creates a child socket in SYN-RCVD state, which the accept
+ * path hands out once the handshake completes. Out-of-order segments park in a
+ * small per-socket reorder buffer until the gap fills, and an ICMP unreachable
+ * that quotes one of our segments marks that socket failed. Everything is
+ * polled from the shell. */
 
 #define TCP_FIN 0x01u
 #define TCP_SYN 0x02u
 #define TCP_RST 0x04u
 #define TCP_PSH 0x08u
 #define TCP_ACK 0x10u
+#define TCP_SOCKS 4
+#define TCP_RX_MAX 1400
+#define TCP_OOO_SLOTS 4
+#define TCP_OOO_MAX 512
 
-static u32 tcp_peer = 0;
-static u16 tcp_lport = 0, tcp_rport = 0;
-static u32 tcp_snd = 0, tcp_rcv = 0;
-static int tcp_state = 0;      /* 0 closed, 1 syn sent, 2 established, 3 fin wait */
-static u8 tcp_rx[1400];
-static u32 tcp_rx_len = 0;
-static u8 tcp_mac[6];
-static u32 tcp_retransmits = 0;
+struct tcp_sock {
+    int state;   /* 0 free, 1 syn sent, 2 established, 3 fin wait, 4 listen, 5 syn received */
+    int err;     /* 0 none, 1 reset by the peer, 2 icmp unreachable */
+    int parent;  /* listener slot for a backlog child, -1 otherwise */
+    u32 peer;
+    u16 lport, rport;
+    u32 snd, rcv;
+    u8 mac[6];
+    u32 rx_len;
+    u32 retransmits;
+    u32 ooo_seq[TCP_OOO_SLOTS];
+    u32 ooo_len[TCP_OOO_SLOTS];
+    u8 rx[TCP_RX_MAX];
+    u8 ooo[TCP_OOO_SLOTS][TCP_OOO_MAX];
+};
 
-static int tcp_send_seg(u8 flags, const u8 *data, u32 len, u32 seq, u32 ack) {
+static struct tcp_sock tcpq[TCP_SOCKS];
+static int tcp_cur = 0;
+static u16 tcp_port_next = 40000;
+#define TP (tcpq[tcp_cur])
+
+static void tcp_clear(struct tcp_sock *s) {
+    s->state = 0;
+    s->err = 0;
+    s->parent = -1;
+    s->peer = 0;
+    s->lport = 0;
+    s->rport = 0;
+    s->snd = 0;
+    s->rcv = 0;
+    s->rx_len = 0;
+    s->retransmits = 0;
+    for (int i = 0; i < TCP_OOO_SLOTS; i++) {
+        s->ooo_seq[i] = 0;
+        s->ooo_len[i] = 0;
+    }
+}
+
+static struct tcp_sock *tcp_alloc(void) {
+    for (int i = 0; i < TCP_SOCKS; i++) {
+        if (tcpq[i].state == 0) {
+            tcp_clear(&tcpq[i]);
+            return &tcpq[i];
+        }
+    }
+    return 0;
+}
+
+static u16 tcp_next_port(void) {
+    tcp_port_next = (u16)(tcp_port_next + 7);
+    if (tcp_port_next < 40000u) tcp_port_next = 40000u;
+    return tcp_port_next;
+}
+
+static int tcp_send_on(struct tcp_sock *s, u8 flags, const u8 *data, u32 len, u32 seq, u32 ack) {
     if (!e1000_online || len > 1400u) return 0;
     u8 frame[1514];
     u32 total = 14u + 20u + 20u + len;
     for (u32 i = 0; i < total; i++) frame[i] = 0;
-    for (u32 i = 0; i < 6; i++) frame[i] = tcp_mac[i];
+    for (u32 i = 0; i < 6; i++) frame[i] = s->mac[i];
     for (u32 i = 0; i < 6; i++) frame[6 + i] = e1000_mac[i];
     frame[12] = 0x08;
     frame[13] = 0x00;
@@ -1917,11 +1976,11 @@ static int tcp_send_seg(u8 flags, const u8 *data, u32 len, u32 seq, u32 ack) {
     ip[8] = 64;
     ip[9] = 6;
     net_put32(ip + 12, net_ip);
-    net_put32(ip + 16, tcp_peer);
+    net_put32(ip + 16, s->peer);
     net_put16(ip + 10, (u32)(~net_sum(ip, 20, 0) & 0xFFFFu));
     u8 *tcp = ip + 20;
-    net_put16(tcp + 0, tcp_lport);
-    net_put16(tcp + 2, tcp_rport);
+    net_put16(tcp + 0, s->lport);
+    net_put16(tcp + 2, s->rport);
     net_put32(tcp + 4, seq);
     net_put32(tcp + 8, ack);
     tcp[12] = 0x50;                 /* data offset 5 words */
@@ -1930,81 +1989,184 @@ static int tcp_send_seg(u8 flags, const u8 *data, u32 len, u32 seq, u32 ack) {
     for (u32 i = 0; i < len; i++) tcp[20 + i] = data[i];
     u8 pseudo[12];
     net_put32(pseudo, net_ip);
-    net_put32(pseudo + 4, tcp_peer);
+    net_put32(pseudo + 4, s->peer);
     pseudo[8] = 0;
     pseudo[9] = 6;
     net_put16(pseudo + 10, 20u + len);
-    u32 s = net_sum(pseudo, 12, 0);
-    s = net_sum(tcp, 20u + len, s);
-    net_put16(tcp + 16, (u32)(~s & 0xFFFFu));
+    u32 sum = net_sum(pseudo, 12, 0);
+    sum = net_sum(tcp, 20u + len, sum);
+    net_put16(tcp + 16, (u32)(~sum & 0xFFFFu));
     return net_tx(frame, total < 60u ? 60u : total);
 }
 
-/* Read one TCP segment for our connection. Returns the flags (0 when nothing
- * arrived) and, for data segments, appends the payload to tcp_rx. */
+static int tcp_send_seg(u8 flags, const u8 *data, u32 len, u32 seq, u32 ack) {
+    return tcp_send_on(&TP, flags, data, len, seq, ack);
+}
+
+static void tcp_deliver(struct tcp_sock *s, const u8 *payload, u32 plen) {
+    u32 room = TCP_RX_MAX - s->rx_len;
+    if (plen > room) plen = room;
+    for (u32 i = 0; i < plen; i++) s->rx[s->rx_len + i] = payload[i];
+    s->rx_len += plen;
+    s->rcv += plen;
+}
+
+/* Pull segments that were waiting for a missing gap out of the reorder buffer. */
+static void tcp_drain_ooo(struct tcp_sock *s) {
+    for (;;) {
+        int hit = -1;
+        for (int i = 0; i < TCP_OOO_SLOTS; i++) {
+            if (s->ooo_len[i] != 0 && s->ooo_seq[i] == s->rcv) {
+                hit = i;
+                break;
+            }
+        }
+        if (hit < 0) return;
+        tcp_deliver(s, s->ooo[hit], s->ooo_len[hit]);
+        s->ooo_len[hit] = 0;
+    }
+}
+
+static void tcp_buffer_ooo(struct tcp_sock *s, u32 seq, const u8 *payload, u32 plen) {
+    for (int i = 0; i < TCP_OOO_SLOTS; i++) {
+        if (s->ooo_len[i] != 0 && s->ooo_seq[i] == seq) return;   /* already have it */
+    }
+    for (int i = 0; i < TCP_OOO_SLOTS; i++) {
+        if (s->ooo_len[i] == 0) {
+            u32 n = plen > TCP_OOO_MAX ? TCP_OOO_MAX : plen;
+            s->ooo_seq[i] = seq;
+            s->ooo_len[i] = n;
+            for (u32 k = 0; k < n; k++) s->ooo[i][k] = payload[k];
+            return;
+        }
+    }
+}
+
+/* An ICMP destination-unreachable (type 3) or time-exceeded (type 11) quotes
+ * the IPv4 header and the first 8 bytes of our segment: use that to fail the
+ * matching socket instead of waiting for a timeout. */
+static void tcp_icmp_error(const u8 *ip, u32 ihl, u32 len) {
+    if (14u + ihl + 8u + 28u > len) return;
+    const u8 *ic = ip + ihl;
+    if (ic[0] != 3u && ic[0] != 11u) return;
+    const u8 *q = ic + 8;
+    if ((q[0] >> 4) != 4u || q[9] != 6u) return;
+    u16 qsport = (u16)((q[20] << 8) | q[21]);
+    u16 qdport = (u16)((q[22] << 8) | q[23]);
+    u32 qdaddr = net_ip4(q + 16);
+    for (int i = 0; i < TCP_SOCKS; i++) {
+        struct tcp_sock *s = &tcpq[i];
+        if (s->state == 0 || s->state == 4) continue;
+        if (s->lport == qsport && s->rport == qdport && s->peer == qdaddr) {
+            s->err = 2;
+            s->state = 2;   /* let the waiters notice the error flag */
+            return;
+        }
+    }
+}
+
+/* Read one frame; route TCP segments to the socket they belong to (an exact
+ * 4-tuple match first, then the listener on the destination port) and return
+ * the flags + 1 when the segment belonged to the current socket. */
 static u32 tcp_poll_seg(void) {
     u8 rx[2048];
     u32 len = net_rx(rx);
-    if (len < 54u) return 0;
+    if (len < 42u) return 0;
     if (rx[12] != 0x08u || rx[13] != 0x00u) return 0;
     u8 *ip = rx + 14;
-    if ((ip[0] >> 4) != 4u || ip[9] != 6u) return 0;
+    if ((ip[0] >> 4) != 4u) return 0;
     u32 ihl = (u32)(ip[0] & 0x0Fu) * 4u;
-    if (ihl < 20u || 14u + ihl + 20u > len) return 0;
-    u8 *tcp = ip + ihl;
-    if ((u16)((tcp[2] << 8) | tcp[3]) != tcp_lport) return 0;
-    if (tcp_state == 4) {
-        /* listening: a SYN opens the connection */
-        if (((u32)tcp[13] & (TCP_SYN | TCP_ACK | TCP_RST)) != TCP_SYN) return 0;
-        tcp_rport = (u16)((tcp[0] << 8) | tcp[1]);
-        tcp_peer = net_ip4(ip + 12);
-        for (u32 i = 0; i < 6; i++) tcp_mac[i] = rx[6 + i];
-        tcp_rcv = net_ip4(tcp + 4) + 1u;
-        tcp_snd = 0x30000000u + (u32)(timer_ticks * 2654435761u);
-        tcp_state = 5;
-        tcp_send_seg(TCP_SYN | TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
-        tcp_snd += 1u;
-        return (u32)tcp[13] + 1u;
+    if (ihl < 20u || 14u + ihl > len) return 0;
+    if (ip[9] == 1u) {
+        tcp_icmp_error(ip, ihl, len);
+        return 0;
     }
-    if ((u16)((tcp[0] << 8) | tcp[1]) != tcp_rport) return 0;
+    if (ip[9] != 6u) return 0;
+    if (14u + ihl + 20u > len) return 0;
+    u8 *tcp = ip + ihl;
     u32 thl = (u32)(tcp[12] >> 4) * 4u;
     if (thl < 20u || 14u + ihl + thl > len) return 0;
+    u16 lport = (u16)((tcp[2] << 8) | tcp[3]);
+    u16 rport = (u16)((tcp[0] << 8) | tcp[1]);
+    u32 peer = net_ip4(ip + 12);
     u32 seq = net_ip4(tcp + 4);
     u32 ack = net_ip4(tcp + 8);
+    u8 flags = tcp[13];
     /* Ethernet pads short frames to 60 bytes, so the payload length has to come
      * from the IPv4 total length, not from the frame size. */
     u32 ip_total = ((u32)ip[2] << 8) | (u32)ip[3];
     if (ip_total < ihl + thl) return 0;
     u32 plen = ip_total - ihl - thl;
     if (plen > len - (14u + ihl + thl)) plen = len - (14u + ihl + thl);
-    if (((u32)tcp[13] & TCP_SYN) != 0) tcp_rcv = seq + 1u;      /* SYN consumes one sequence number */
-    if (tcp_state == 5 && ((u32)tcp[13] & TCP_ACK) != 0 && ack == tcp_snd) tcp_state = 2;
-    if (plen > 0 && ((u32)tcp[13] & (TCP_SYN | TCP_RST)) == 0) {
-        if (seq == tcp_rcv) {
-            u32 room = sizeof(tcp_rx) - tcp_rx_len;
-            if (plen > room) plen = room;
-            for (u32 i = 0; i < plen; i++) tcp_rx[tcp_rx_len + i] = tcp[thl + i];
-            tcp_rx_len += plen;
-            tcp_rcv += plen;
+    u8 *payload = tcp + thl;
 
+    struct tcp_sock *s = 0;
+    for (int i = 0; i < TCP_SOCKS; i++) {
+        struct tcp_sock *c = &tcpq[i];
+        if (c->state != 0 && c->state != 4 && c->lport == lport && c->rport == rport && c->peer == peer) {
+            s = c;
+            break;
         }
-        tcp_send_seg(TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
     }
-    if (ack > tcp_snd && (u32)(ack - tcp_snd) < 0x40000000u) tcp_snd = ack;   /* ha */
-    return (u32)tcp[13] + 1u;   /* 0 means "no flags" */
+    if (s == 0) {
+        for (int i = 0; i < TCP_SOCKS; i++) {
+            struct tcp_sock *c = &tcpq[i];
+            if (c->state == 4 && c->lport == lport) {
+                s = c;
+                break;
+            }
+        }
+    }
+    if (s == 0) return 0;
+
+    if (s->state == 4) {
+        /* listening: a SYN opens a backlog child */
+        if ((flags & (TCP_SYN | TCP_ACK | TCP_RST)) != TCP_SYN) return 0;
+        struct tcp_sock *ch = tcp_alloc();
+        if (ch == 0) return 0;
+        ch->parent = (int)(s - tcpq);
+        ch->lport = s->lport;
+        ch->rport = rport;
+        ch->peer = peer;
+        for (u32 i = 0; i < 6; i++) ch->mac[i] = rx[6 + i];
+        ch->rcv = seq + 1u;
+        ch->snd = 0x30000000u + (u32)(timer_ticks * 2654435761u) + (u32)(ch - tcpq);
+        ch->state = 5;
+        tcp_send_on(ch, TCP_SYN | TCP_ACK, 0, 0, ch->snd, ch->rcv);
+        ch->snd += 1u;
+        return 0;
+    }
+
+    if ((flags & TCP_SYN) != 0) s->rcv = seq + 1u;   /* a SYN consumes one sequence number */
+    if (s->state == 5 && (flags & TCP_ACK) != 0 && ack == s->snd) s->state = 2;
+    if (s->state == 1 && (flags & (TCP_SYN | TCP_ACK)) == (TCP_SYN | TCP_ACK)) s->state = 2;
+    if ((flags & TCP_RST) != 0) {
+        s->err = 1;
+        return s == &TP ? (u32)flags + 1u : 0;
+    }
+    if (plen > 0 && (flags & TCP_SYN) == 0) {
+        if (seq == s->rcv) {
+            tcp_deliver(s, payload, plen);
+            tcp_drain_ooo(s);
+        } else if ((i32)(seq - s->rcv) > 0) {
+            tcp_buffer_ooo(s, seq, payload, plen);
+        }
+        tcp_send_on(s, TCP_ACK, 0, 0, s->snd, s->rcv);
+    }
+    if (ack > s->snd && (u32)(ack - s->snd) < 0x40000000u) s->snd = ack;
+    return s == &TP ? (u32)flags + 1u : 0;
 }
 
-/* tcp_socket(): pick a local port and an initial sequence number. */
+/* tcp_socket(): take a free table slot, pick a local port and an ISN. */
 u64 bloodos_tcp_socket(void) {
     if (!e1000_online) return 0;
-    tcp_lport = (u16)(40000u + (net_ident & 0x0FFFu));
-    net_ident += 7;
-    tcp_snd = 0x20000000u + (u32)(timer_ticks * 2654435761u);
-    tcp_rcv = 0;
-    tcp_rx_len = 0;
-    tcp_state = 0;
-    tcp_retransmits = 0;
-    return (u64)tcp_lport;
+    struct tcp_sock *s = tcp_alloc();
+    if (s == 0) return 0;
+    s->lport = tcp_next_port();
+    s->snd = 0x20000000u + (u32)(timer_ticks * 2654435761u);
+    s->state = 1;
+    tcp_cur = (int)(s - tcpq);
+    return (u64)s->lport;
 }
 
 /* tcp_listen(port): wait for a peer to open a connection on this port. */
@@ -2156,29 +2318,42 @@ u64 bloodos_net_ping(u64 ip) { return (u64)net_icmp_ping((u32)ip); }
 
 u64 bloodos_tcp_listen(u64 port) {
     if (!e1000_online || port == 0 || port > 65535u) return 0;
-    if (!net_gw_mac_ready(tcp_mac)) {
+    struct tcp_sock *s = 0;
+    for (int i = 0; i < TCP_SOCKS; i++) {
+        if (tcpq[i].state == 4 && tcpq[i].lport == (u16)port) {
+            s = &tcpq[i];
+            break;
+        }
+    }
+    if (s == 0) {
+        s = tcp_alloc();
+        if (s == 0) return 0;
+        s->lport = (u16)port;
+    }
+    u8 mac[6];
+    if (!net_gw_mac_ready(mac)) {
         net_puts("[tcp] no ARP answer for the gateway\n");
+        tcp_clear(s);
         return 0;
     }
-    tcp_lport = (u16)port;
-    tcp_rport = 0;
-    tcp_peer = 0;
-    tcp_snd = 0x30000000u + (u32)(timer_ticks * 2654435761u);
-    tcp_rcv = 0;
-    tcp_rx_len = 0;
-    tcp_state = 4;
+    s->state = 4;
+    tcp_cur = (int)(s - tcpq);
     return 1;
 }
 
-/* tcp_accept(ticks): complete a handshake started by an incoming SYN. */
+/* tcp_accept(ticks): hand out the next completed backlog child. */
 u64 bloodos_tcp_accept(u64 ticks) {
-    if (tcp_state != 4 && tcp_state != 5) return 0;
+    if (TP.state != 4) return 0;
+    int me = tcp_cur;
     u64 start = timer_ticks;
     while (timer_ticks - start < ticks) {
         tcp_poll_seg();
-        if (tcp_state == 2) {
+        for (int i = 0; i < TCP_SOCKS; i++) {
+            struct tcp_sock *c = &tcpq[i];
+            if (c->parent != me || c->state != 2) continue;
+            tcp_cur = i;
             net_puts("[tcp] accepted a connection from ");
-            net_ip_text(tcp_peer);
+            net_ip_text(c->peer);
             net_puts("\n");
             return 1;
         }
@@ -2188,86 +2363,250 @@ u64 bloodos_tcp_accept(u64 ticks) {
 
 /* tcp_connect(ip, port): SYN, wait for SYN-ACK (retransmitting), send ACK. */
 u64 bloodos_tcp_connect(u64 ip, u64 port) {
-    if (!e1000_online || tcp_lport == 0) return 0;
-    if (!net_gw_mac_ready(tcp_mac)) {
+    if (!e1000_online || TP.lport == 0) return 0;
+    if (!net_gw_mac_ready(TP.mac)) {
         net_puts("[tcp] no ARP answer for the gateway\n");
         return 0;
     }
-    tcp_peer = (u32)ip;
-    tcp_rport = (u16)port;
+    TP.peer = (u32)ip;
+    TP.rport = (u16)port;
+    TP.err = 0;
     for (u32 tries = 0; tries < 5u; tries++) {
-        if (!tcp_send_seg(TCP_SYN, 0, 0, tcp_snd, 0)) return 0;
-        tcp_state = 1;
+        if (!tcp_send_seg(TCP_SYN, 0, 0, TP.snd, 0)) return 0;
+        TP.state = 1;
         u64 start = timer_ticks;
         while (timer_ticks - start < 60u) {
             u32 f = tcp_poll_seg();
+            if (TP.err != 0) return 0;
             if (f == 0) continue;
             u8 flags = (u8)(f - 1u);
             if ((flags & (TCP_SYN | TCP_ACK)) == (TCP_SYN | TCP_ACK)) {
-                tcp_state = 2;
-                tcp_send_seg(TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
+                TP.state = 2;
+                tcp_send_seg(TCP_ACK, 0, 0, TP.snd, TP.rcv);
                 net_puts("[tcp] connected to ");
-                net_ip_text(tcp_peer);
+                net_ip_text(TP.peer);
                 net_puts("\n");
                 return 1;
             }
             if ((flags & TCP_RST) != 0) return 0;
         }
-        tcp_retransmits++;
+        TP.retransmits++;
     }
     return 0;
 }
 
 /* tcp_send(data, len): one segment, retransmitted until it is acknowledged. */
 u64 bloodos_tcp_send(const u8 *data, u64 len) {
-    if (tcp_state != 2 || len == 0 || len > 1400u) return 0;
+    if (TP.state != 2 || len == 0 || len > 1400u) return 0;
     for (u32 tries = 0; tries < 4u; tries++) {
-        u32 before = tcp_snd;
-        if (!tcp_send_seg(TCP_PSH | TCP_ACK, data, (u32)len, before, tcp_rcv)) return 0;
+        u32 before = TP.snd;
+        if (!tcp_send_seg(TCP_PSH | TCP_ACK, data, (u32)len, before, TP.rcv)) return 0;
         u64 start = timer_ticks;
         while (timer_ticks - start < 60u) {
             u32 f = tcp_poll_seg();
-            if (tcp_snd >= before + (u32)len) return len;
+            if (TP.snd >= before + (u32)len) return len;
+            if (TP.err != 0) return 0;
             if (f != 0 && ((u8)(f - 1u) & TCP_RST) != 0) return 0;
         }
-        tcp_retransmits++;
-        tcp_snd = before;
+        TP.retransmits++;
+        TP.snd = before;
     }
     return 0;
 }
 
 /* tcp_recv(ticks): poll until data has arrived or the wait runs out. */
 u64 bloodos_tcp_recv(u64 ticks) {
-    if (tcp_state != 2) return 0;
+    if (TP.state != 2) return 0;
     u64 start = timer_ticks;
     while (timer_ticks - start < ticks) {
         tcp_poll_seg();
-        if (tcp_rx_len > 0) break;
+        if (TP.rx_len > 0 || TP.err != 0) break;
     }
-    return (u64)tcp_rx_len;
+    return (u64)TP.rx_len;
 }
 
-u64 bloodos_tcp_recv_byte(u64 i) { return (u64)(i < tcp_rx_len ? tcp_rx[i] : 0u); }
-u64 bloodos_tcp_recv_len(void) { return (u64)tcp_rx_len; }
-u64 bloodos_tcp_retransmits(void) { return (u64)tcp_retransmits; }
+u64 bloodos_tcp_recv_byte(u64 i) { return (u64)(i < TP.rx_len ? TP.rx[i] : 0u); }
+u64 bloodos_tcp_recv_len(void) { return (u64)TP.rx_len; }
+u64 bloodos_tcp_retransmits(void) { return (u64)TP.retransmits; }
+u64 bloodos_tcp_last_error(void) { return (u64)TP.err; }
 
-/* tcp_close(): FIN, wait for the peer's FIN or ACK, then release the port. */
+/* tcp_close(): FIN, wait for the peer's FIN or ACK, then release the slot. */
 u64 bloodos_tcp_close(void) {
-    if (tcp_state != 2) return 0;
-    tcp_send_seg(TCP_FIN | TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
-    tcp_snd += 1u;
-    tcp_state = 3;
+    if (TP.state != 2) return 0;
+    tcp_send_seg(TCP_FIN | TCP_ACK, 0, 0, TP.snd, TP.rcv);
+    TP.snd += 1u;
+    TP.state = 3;
     u64 start = timer_ticks;
     while (timer_ticks - start < 40u) {
         u32 f = tcp_poll_seg();
         if (f != 0 && ((u8)(f - 1u) & TCP_FIN) != 0) {
-            tcp_rcv += 1u;
-            tcp_send_seg(TCP_ACK, 0, 0, tcp_snd, tcp_rcv);
+            TP.rcv += 1u;
+            tcp_send_seg(TCP_ACK, 0, 0, TP.snd, TP.rcv);
             break;
         }
     }
-    tcp_state = 0;
+    int idx = tcp_cur;
+    tcp_clear(&tcpq[idx]);
     return 1;
+}
+
+/* One line on `s`, retransmitted until the peer acknowledges it. */
+static int tcp_send_line(struct tcp_sock *s, const u8 *data, u32 len) {
+    for (u32 tries = 0; tries < 4u; tries++) {
+        u32 before = s->snd;
+        if (!tcp_send_on(s, TCP_PSH | TCP_ACK, data, len, before, s->rcv)) return 0;
+        u64 start = timer_ticks;
+        while (timer_ticks - start < 60u) {
+            tcp_poll_seg();
+            if (s->err != 0) return 0;
+            if (s->snd >= before + len) return 1;
+        }
+        s->retransmits++;
+        s->snd = before;
+    }
+    return 0;
+}
+
+static void tcp_puts_u32(u32 v) {
+    char buf[12];
+    u32 n = 0;
+    if (v == 0) buf[n++] = '0';
+    while (v > 0) {
+        buf[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    }
+    char out[12];
+    for (u32 i = 0; i < n; i++) out[i] = buf[n - 1 - i];
+    out[n] = 0;
+    net_puts(out);
+}
+
+/* tcp_multi(ip, port, n): open n sockets at once, send one line on each and
+ * print the reply from each, then close them all. */
+u64 bloodos_tcp_multi(u64 ip, u64 port, u64 n) {
+    if (!e1000_online || n == 0 || n > TCP_SOCKS) return 0;
+    int idx[TCP_SOCKS];
+    u64 opened = 0;
+    for (u64 k = 0; k < n; k++) {
+        struct tcp_sock *s = tcp_alloc();
+        if (s == 0) break;
+        if (!net_gw_mac_ready(s->mac)) {
+            tcp_clear(s);
+            break;
+        }
+        s->lport = tcp_next_port();
+        s->snd = 0x20000000u + (u32)(timer_ticks * 2654435761u) + (u32)(k * 7919u);
+        s->peer = (u32)ip;
+        s->rport = (u16)port;
+        s->state = 1;
+        idx[opened] = (int)(s - tcpq);
+        int ok = 0;
+        for (u32 tries = 0; tries < 5u && !ok; tries++) {
+            tcp_send_on(s, TCP_SYN, 0, 0, s->snd, 0);
+            u64 start = timer_ticks;
+            while (timer_ticks - start < 60u) {
+                tcp_poll_seg();
+                if (s->err != 0) break;
+                if (s->state == 2) {
+                    ok = 1;
+                    break;
+                }
+            }
+            if (s->err != 0) break;
+        }
+        if (!ok || s->err != 0) {
+            tcp_clear(s);
+            break;
+        }
+        tcp_send_on(s, TCP_ACK, 0, 0, s->snd, s->rcv);
+        opened++;
+    }
+    if (opened == 0) return 0;
+    u8 line[8];
+    for (u64 k = 0; k < opened; k++) {
+        struct tcp_sock *s = &tcpq[idx[k]];
+        for (u32 i = 0; i < 8; i++) line[i] = 0;
+        line[0] = 's'; line[1] = 'o'; line[2] = 'c'; line[3] = 'k';
+        line[4] = (u8)('0' + (int)k);
+        line[5] = '\n';
+        tcp_send_line(s, line, 6);
+        s->rx_len = 0;   /* the echo of this line is all that matters */
+    }
+    u64 replied = 0;
+    for (u64 k = 0; k < opened; k++) {
+        struct tcp_sock *s = &tcpq[idx[k]];
+        u64 start = timer_ticks;
+        while (timer_ticks - start < 200u && s->rx_len == 0 && s->err == 0) tcp_poll_seg();
+        net_puts("[tcp] multi socket ");
+        tcp_puts_u32((u32)k);
+        if (s->rx_len > 0) {
+            replied++;
+            net_puts(" reply ");
+            for (u32 i = 0; i < s->rx_len && i < 24u; i++) {
+                u8 ch = s->rx[i];
+                net_puts_char((ch >= 32u && ch < 127u) ? (char)ch : '.');
+            }
+        } else {
+            net_puts(s->err != 0 ? " error" : " no reply");
+        }
+        net_puts("\n");
+    }
+    for (u64 k = 0; k < opened; k++) {
+        struct tcp_sock *s = &tcpq[idx[k]];
+        if (s->state != 2) {
+            tcp_clear(s);
+            continue;
+        }
+        tcp_send_on(s, TCP_FIN | TCP_ACK, 0, 0, s->snd, s->rcv);
+        s->snd += 1u;
+        s->state = 3;
+        u64 start = timer_ticks;
+        while (timer_ticks - start < 40u) {
+            tcp_poll_seg();
+            if (s->state != 2) break;
+        }
+        tcp_clear(s);
+    }
+    return replied;
+}
+
+/* tcp_accept_backlog(ticks, n): serve up to n connections from the backlog of
+ * the current listener, echoing one line back on each, and close them. */
+u64 bloodos_tcp_accept_backlog(u64 ticks, u64 n) {
+    if (!e1000_online || TP.state != 4 || n == 0 || n > TCP_SOCKS) return 0;
+    int me = tcp_cur;
+    u64 served = 0;
+    u64 start = timer_ticks;
+    while (served < n && timer_ticks - start < ticks) {
+        tcp_poll_seg();
+        for (int i = 0; i < TCP_SOCKS && served < n; i++) {
+            struct tcp_sock *c = &tcpq[i];
+            if (c->parent != me || c->state != 2) continue;
+            u64 r0 = timer_ticks;
+            while (c->rx_len == 0 && timer_ticks - r0 < 100u && c->err == 0) tcp_poll_seg();
+            net_puts("[tcp] backlog connection ");
+            tcp_puts_u32((u32)c->rport);
+            net_puts(c->rx_len > 0 ? " echoed " : " empty");
+            if (c->rx_len > 0) {
+                for (u32 k = 0; k < c->rx_len && k < 24u; k++) {
+                    u8 ch = c->rx[k];
+                    net_puts_char((ch >= 32u && ch < 127u) ? (char)ch : '.');
+                }
+                tcp_send_line(c, c->rx, c->rx_len);
+            }
+            net_puts("\n");
+            served++;
+            if (c->state == 2) {
+                tcp_send_on(c, TCP_FIN | TCP_ACK, 0, 0, c->snd, c->rcv);
+                c->snd += 1u;
+                c->state = 3;
+                u64 f0 = timer_ticks;
+                while (timer_ticks - f0 < 40u && c->state == 3) tcp_poll_seg();
+            }
+            tcp_clear(c);
+        }
+    }
+    return served;
 }
 
 i64 bloodos_serial_getc(void) {

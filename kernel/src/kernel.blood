@@ -65,6 +65,9 @@ extern service Console {
     fn arp_cache_mac(i: u64, k: u64) -> u64 = "bloodos_arp_cache_mac"
     fn arp_cache_hits() -> u64 = "bloodos_arp_cache_hits"
     fn tcp_accept(ticks: u64) -> u64 = "bloodos_tcp_accept"
+    fn tcp_multi(ip: u64, port: u64, n: u64) -> u64 = "bloodos_tcp_multi"
+    fn tcp_accept_backlog(ticks: u64, n: u64) -> u64 = "bloodos_tcp_accept_backlog"
+    fn tcp_last_error() -> u64 = "bloodos_tcp_last_error"
     fn fb_demo() -> u64 = "bloodos_fb_demo"
 }
 
@@ -1330,6 +1333,34 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
                         let _ = Console.tcp_close()
                         out("net: tcp closed\n")
                     }
+                }
+            }
+        } else if same_token(line, sub, "multi") {
+            let port = parse_u64(token_buff(line, len, 2))
+            if port == 0 || port > 65535 {
+                out("usage: net multi <port>   open three sockets to 10.0.2.2:<port> at once\n")
+            } else {
+                out("net: tcp multi starting\n")
+                let ok = Console.tcp_multi(0x0a000202, port, 3)
+                out("net: tcp multi replies ")
+                out_u64(ok)
+                out("\n")
+            }
+        } else if same_token(line, sub, "backlog") {
+            let port = parse_u64(token_buff(line, len, 2))
+            if port == 0 || port > 65535 {
+                out("usage: net backlog <port>   accept two queued connections and echo them\n")
+            } else {
+                if Console.tcp_listen(port) == 0 {
+                    out("net: tcp listen failed\n")
+                } else {
+                    out("net: tcp listening on port ")
+                    out_u64(port)
+                    out("\n")
+                    let served = Console.tcp_accept_backlog(1500, 2)
+                    out("net: tcp backlog served ")
+                    out_u64(served)
+                    out("\n")
                 }
             }
         } else if same_token(line, sub, "tcp") {

@@ -103,6 +103,18 @@ jobs:
           set -euo pipefail
           bash scripts/run-tcp-listen-test.sh
 
+      - name: Boot in QEMU (three TCP sockets at once)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-tcp-multi-test.sh
+
+      - name: Boot in QEMU (TCP listen backlog, two host clients)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-tcp-backlog-test.sh
+
       - name: Boot in QEMU (NVMe controller + sector read)
         if: always()
         run: |

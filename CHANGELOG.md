@@ -12,6 +12,16 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
+- TCP moved from a single global connection to a four-slot socket table with a
+  backlog: several sockets can be open at once, an incoming SYN on a listener
+  creates a child socket in SYN-RCVD state that `accept` hands out, segments
+  arriving ahead of the expected sequence wait in a small per-socket reorder
+  buffer, and an ICMP unreachable quoting one of our segments marks the matching
+  socket failed instead of waiting for a timeout. New shell commands `net multi
+  <port>` (three sockets at once) and `net backlog <port>` (two queued host
+  connections), covered by `scripts/run-tcp-multi-test.sh` and
+  `scripts/run-tcp-backlog-test.sh`; the existing TCP client and listener tests
+  still pass unchanged.
 - Hunted the intermittent `run 2` crash that turned Kernel CI red. Reproduced locally
   (`PANIC: unhandled CPU exception`, vector 6, after `spawned user pid 50`), and the
   panic dump now records the faulting CPU, the current slot, CS, RSP, the words above
