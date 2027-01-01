@@ -2711,7 +2711,7 @@ struct ap_job {
     void (*fn)(u64);
     u64 arg;
 };
-static struct ap_job cpu_rq[MAX_CPUS][4];
+static struct ap_job cpu_rq[MAX_CPUS][32];
 static volatile u64 cpu_rq_head[MAX_CPUS];
 static volatile u64 cpu_rq_tail[MAX_CPUS];
 
@@ -2723,9 +2723,9 @@ static void ap_job_worker(u64 idx) {
 static int cpu_enqueue(u64 idx, void (*fn)(u64), u64 arg) {
     if (idx == 0 || idx >= MAX_CPUS) return 0;
     u64 tail = cpu_rq_tail[idx];
-    if (tail - cpu_rq_head[idx] >= 4) return 0;
-    cpu_rq[idx][tail & 3].fn = fn;
-    cpu_rq[idx][tail & 3].arg = arg;
+    if (tail - cpu_rq_head[idx] >= 32) return 0;
+    cpu_rq[idx][tail & 31].fn = fn;
+    cpu_rq[idx][tail & 31].arg = arg;
     __asm__ volatile("" ::: "memory");
     cpu_rq_tail[idx] = tail + 1;
     return 1;
@@ -2956,7 +2956,7 @@ void ap_main(u64 idx) {
         u64 head = cpu_rq_head[idx];
         u64 tail = cpu_rq_tail[idx];
         if (head != tail) {
-            struct ap_job j = cpu_rq[idx][head & 3];
+            struct ap_job j = cpu_rq[idx][head & 31];
             cpu_rq_head[idx] = head + 1;
             cpu_current[idx] = 1;
             j.fn(j.arg);
@@ -3366,6 +3366,7 @@ u64 bloodos_probe_value(u64 addr) {
 
 u64 bloodos_probe_ok(void) { return probe_ok; }
 
+static void swlog_dump(void);
 u64 bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs, u64 *frame) {
     u64 cr2 = 0;
     if (probe_active != 0 && cs != 3 && rip >= (u64)&probe_start && rip < (u64)&probe_fixup) {
@@ -3425,11 +3426,36 @@ u64 bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs, u64 *fra
     bloodos_serial_puts("  rip:    ");
     serial_put_hex(rip);
     bloodos_serial_puts(nl);
+    bloodos_serial_puts("  cpu:    ");
+    serial_put_hex(cpu_index());
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  slot:   ");
+    serial_put_hex(cpus[cpu_index()].current);
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  rsp:    ");
+    serial_put_hex((u64)frame);
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  cs:     ");
+    serial_put_hex(cs);
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  irsp:   ");
+    serial_put_hex(frame ? frame[20] : 0);
+    bloodos_serial_puts(nl);
+    bloodos_serial_puts("  tsp:    ");
+    serial_put_hex(threads[cpus[cpu_index()].current].rsp);
+    bloodos_serial_puts(nl);
+    for (u64 di = 0; frame != 0 && di < 8; di++) {
+        bloodos_serial_puts("  d:      ");
+        serial_put_hex(frame[22 + di]);
+        bloodos_serial_puts(nl);
+    }
+    bloodos_serial_puts(nl);
     if (vector == 14) {
         bloodos_serial_puts("  cr2:    ");
         serial_put_hex(cr2);
         bloodos_serial_puts(nl);
     }
+    swlog_dump();
     bloodos_serial_puts("  action: halting machine");
     bloodos_serial_puts(nl);
     bloodos_qemu_exit(0x11);
@@ -3464,6 +3490,41 @@ void bloodos_thread_entry(u64 idx) {
     }
 }
 
+struct swlog_ent {
+    u64 cpu;
+    u64 prev;
+    u64 cand;
+    u64 rsp;
+    u64 ticks;
+};
+static struct swlog_ent swlog[16];
+static volatile u64 swlog_n = 0;
+
+static void swlog_add(u64 prev, u64 cand, u64 rsp) {
+    u64 i = swlog_n++ & 15;
+    swlog[i].cpu = cpu_index();
+    swlog[i].prev = prev;
+    swlog[i].cand = cand;
+    swlog[i].rsp = rsp;
+    swlog[i].ticks = timer_ticks;
+}
+
+static void swlog_dump(void) {
+    const char *nl = "\n";
+    for (u64 k = 0; k < 8; k++) {
+        u64 i = (swlog_n + 16 - 8 + k) & 15;
+        bloodos_serial_puts("  sw: cpu ");
+        serial_put_hex(swlog[i].cpu);
+        bloodos_serial_puts(" prev ");
+        serial_put_hex(swlog[i].prev);
+        bloodos_serial_puts(" cand ");
+        serial_put_hex(swlog[i].cand);
+        bloodos_serial_puts(" rsp ");
+        serial_put_hex(swlog[i].rsp);
+        bloodos_serial_puts(nl);
+    }
+}
+
 static void sched_pick(void) {
     u64 cpu = cpu_index();
     if (cpu != 0) {
@@ -3477,8 +3538,10 @@ static void sched_pick(void) {
             cpus[cpu].current = NO_SLOT;
             cpus[cpu].kstack_top = (u64)&ap_stacks[cpu][8192];
             tss[cpu].rsp0 = cpus[cpu].kstack_top;
+            swlog_add(prev, 0xFFFE, ap_ctx_rsp[cpu]);
             bloodos_context_switch(&threads[prev].rsp, ap_ctx_rsp[cpu]);
         } else {
+            swlog_add(prev, cand, threads[cand].rsp);
             threads[cand].state = 1;
             threads[cand].cpu = cpu;
             cpus[cpu].current = cand;
@@ -3497,6 +3560,7 @@ static void sched_pick(void) {
         if (threads[i].state != 2 && threads[i].owner == 0) { cand = i; break; }
     }
     if (cand == prev) return;
+    swlog_add(prev, cand, threads[cand].rsp);
     if (threads[prev].state == 1) threads[prev].state = 0;
     threads[cand].state = 1;
     threads[cand].cpu = 0;
@@ -3996,13 +4060,22 @@ u64 bloodos_spawn_worker(void) {
     return t->id;
 }
 
+/* A slot that another CPU is still executing must never be recycled: its page
+ * tables and user pages are about to be handed to a new process. */
+static int slot_running_anywhere(u64 idx) {
+    for (u64 c = 0; c < MAX_CPUS; c++) {
+        if (cpus[c].current == idx) return 1;
+    }
+    return 0;
+}
+
 u64 bloodos_spawn_user(u64 prog) {
     if (prog >= UBLOB_COUNT) return 0;
     __asm__ volatile("cli");
     u64 idx = SLOT_MAX;
     for (u64 i = 1; i < SLOT_MAX; i++) {
         if (i >= nthreads) { idx = i; break; }
-        if (threads[i].state == 2) { idx = i; break; }
+        if (threads[i].state == 2 && !slot_running_anywhere(i)) { idx = i; break; }
     }
     if (idx == SLOT_MAX) {
         __asm__ volatile("sti");

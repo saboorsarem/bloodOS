@@ -62,16 +62,58 @@ send() {
   # type one command a character at a time so the 16-byte UART FIFO never overflows
   local text="$1"
   local i
+  local before
+  before=$(grep -ao 'bloodOS> ' "$LOG" 2>/dev/null | wc -l)
   for ((i = 0; i < ${#text}; i++)); do
     printf '%s' "${text:$i:1}"
     sleep 0.04
   done
   printf '\n'
-  sleep 0.3
+  # wait for the shell prompt to come back so the next command is not typed
+  # into the middle of the previous one's output
+  local tries=0
+  while [ "$tries" -lt 100 ]; do
+    local now
+    now=$(grep -ao 'bloodOS> ' "$LOG" 2>/dev/null | wc -l)
+    if [ "${now:-0}" -gt "${before:-0}" ]; then
+      break
+    fi
+    sleep 0.2
+    tries=$((tries + 1))
+  done
+  # let asynchronous output (user processes, AP jobs) settle before typing again
+  local stable=0
+  local last=0
+  local settle=0
+  while [ "$stable" -lt 2 ] && [ "$settle" -lt 18 ]; do
+    settle=$((settle + 1))
+    local size
+    size=$(wc -c < "$LOG" 2>/dev/null || echo 0)
+    if [ "$size" = "$last" ]; then
+      stable=$((stable + 1))
+    else
+      stable=0
+      last="$size"
+    fi
+    sleep 0.15
+  done
+}
+
+wait_boot() {
+  # keep polling the serial log until the shell prompt shows up
+  local tries=0
+  while [ "$tries" -lt 150 ]; do
+    if grep -aq 'bloodOS> ' "$LOG" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.2
+    tries=$((tries + 1))
+  done
+  return 1
 }
 
 (
-  sleep 3
+  wait_boot
   send 'help'
   send 'status'
   send 'ticks'

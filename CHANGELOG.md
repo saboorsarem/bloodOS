@@ -12,6 +12,20 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Changed
 
+- Hunted the intermittent `run 2` crash that turned Kernel CI red. Reproduced locally
+  (`PANIC: unhandled CPU exception`, vector 6, after `spawned user pid 50`), and the
+  panic dump now records the faulting CPU, the current slot, CS, RSP, the words above
+  the exception frame and the last eight scheduler switches. The evidence so far: the
+  fault is on CPU 0 with the freshly recycled slot 1 loaded, the kernel-mode `rip`
+  lands inside the `threads` array, and the return slot on that stack was overwritten
+  with a thread pointer. `bloodos_spawn_user` no longer recycles a slot another CPU is
+  still executing (`slot_running_anywhere`), and the per-CPU AP run queue is 32 deep
+  instead of 4 so `work 8` always queues all eight jobs rather than a racy four.
+- `scripts/run-qemu.sh` now paces its typing like the other QEMU tests: it waits for
+  the boot prompt, waits for `bloodOS> ` to reappear (by counting prompt occurrences in
+  the serial log) and lets output settle before the next command, so a command is no
+  longer swallowed or merged into the previous command's output (`churn 30` landing on
+  the `run 3` line, whose `work: queued 8 job(s) on APs` line then never appeared).
 - Upgraded the pinned Blood toolchain to `0.0.30` (`package.blood`, `kernel/package.blood`); README, localized READMEs, docs, CI workflows, `src/version.blood` and the cover now reference `0.0.30`. Blood 0.0.30 is a point release with no `std`/`pkg` signature changes.
 
 ### Documentation
