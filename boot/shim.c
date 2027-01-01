@@ -2197,8 +2197,36 @@ static const char *exc_name(u64 vec) {
     return vec < 32 ? names[vec] : "unknown";
 }
 
-u64 bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs) {
+extern void probe_start(void);
+extern void probe_fixup(void);
+extern u64 probe_active;
+
+/* Kernel-mode probe (see boot.S bloodos_probe_read): a fault inside the probe
+ * window is turned into a return to the fixup label instead of a panic. */
+u64 bloodos_probe_read(u64 addr, u64 *out);
+
+u64 bloodos_probe_kernel_read(u64 addr, u64 *out) { return bloodos_probe_read(addr, out); }
+
+static u64 probe_ok = 0;
+
+u64 bloodos_probe_value(u64 addr) {
+    u64 v = 0;
+    probe_ok = bloodos_probe_read(addr, &v);
+    return v;
+}
+
+u64 bloodos_probe_ok(void) { return probe_ok; }
+
+u64 bloodos_exception_handler(u64 vector, u64 errcode, u64 rip, u64 cs, u64 *frame) {
     u64 cr2 = 0;
+    if (probe_active != 0 && cs != 3 && rip >= (u64)&probe_start && rip < (u64)&probe_fixup) {
+        probe_active = 0;
+        if (frame != 0) frame[17] = (u64)&probe_fixup;
+        bloodos_serial_puts("PROBE: kernel fault recovered at ");
+        serial_put_hex(rip);
+        bloodos_serial_puts("\n");
+        return 1;
+    }
     if (vector == 14) __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
     outb(0x20, 0x20);
     if (vector == 14 && (errcode & 2) != 0 && (cs & 3) == 3) {

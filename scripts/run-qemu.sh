@@ -132,6 +132,7 @@ send() {
   send 'kill 1'
   send 'ps'
   send 'ticks'
+  send 'probe 1099511627776'
   send 'heap'
   send 'panic'
   sleep 2
@@ -167,6 +168,11 @@ if ! grep -Eq '\[fb\] linear framebuffer [0-9a-f]{16} [0-9a-f]{4}x[0-9a-f]{4}' "
   echo "FAIL: no linear framebuffer was detected" >&2
   exit 1
 fi
+
+# kernel-fault recovery: a probe of an unmapped address is turned into a fixup
+# return instead of a panic, and the shell keeps running
+need "PROBE: kernel fault recovered at"
+need "probe: kernel fault recovered at 1099511627776"
 
 need "PIT timer on IDT vector 32"
 need "round-robin every 5 timer ticks (preemptive)"

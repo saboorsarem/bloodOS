@@ -231,6 +231,7 @@ isr_exc_common:
     mov 16*8(%rsp), %rsi        /* error code */
     mov 17*8(%rsp), %rdx        /* RIP */
     mov 18*8(%rsp), %rcx        /* CS: 3 means the fault came from ring 3 */
+    mov %rsp, %r8               /* saved register frame: rip is frame[17] */
     call bloodos_exception_handler
     test %eax, %eax             /* 1 = fault handled, resume the interrupted context */
     jz 1f
@@ -257,6 +258,42 @@ isr_exc_common:
 1:  cli
     hlt
     jmp 1b
+
+.section .data
+.global probe_active
+probe_active:
+    .quad 0
+
+.section .text
+.global bloodos_probe_read
+/* u64 bloodos_probe_read(u64 addr, u64 *out): 1 on success, 0 if the read faulted */
+bloodos_probe_read:
+    push %rbx
+    push %rbp
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    movq $1, probe_active(%rip)
+.global probe_start
+probe_start:
+    mov (%rdi), %rax
+    movq $0, probe_active(%rip)
+    mov %rax, (%rsi)
+    mov $1, %eax
+    jmp probe_done
+.global probe_fixup
+probe_fixup:
+    movq $0, probe_active(%rip)
+    xor %eax, %eax
+probe_done:
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbp
+    pop %rbx
+    ret
 
 .section .rodata
 .global bloodos_exc_table

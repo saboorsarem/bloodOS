@@ -272,6 +272,17 @@ Known limits: contexts are built with 32-byte strides (QEMU models CSZ=1 control
 that way and CSZ=0 hardware agrees), there is no hot-plug or port-change handling, no
 hub traversal and the driver only consumes the six-key boot report.
 
+### Kernel-fault probe recovery
+
+`bloodos_exception_handler` now receives a pointer to the saved register frame (the
+exception stub passes `rsp` in `r8`). `bloodos_probe_read(addr, out)` in `boot.S` sets
+`probe_active`, performs the load inside `probe_start .. probe_fixup` and returns 1 on
+success; if the load faults, the handler recognises the faulting RIP, clears the flag and
+rewrites the frame's RIP (`frame[17]`) to `probe_fixup`, so the instruction returns 0
+instead of panicking. The `probe ADDR` shell command prints the value or
+`probe: kernel fault recovered at N`, and the shell keeps running. Only this probe window
+is recoverable: any other kernel-mode fault still prints the panic frame and halts.
+
 ### Installing to a disk
 
 `tools/install-disk.sh <image-or-device> [--size-mb N] [--boot auto|uefi|bios|none] [--yes] [files...]`

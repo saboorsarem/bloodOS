@@ -39,6 +39,11 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **Kernel-fault probe recovery:** the exception stub passes the register frame to the
+  handler; `bloodos_probe_read` (boot.S) marks a probe window whose fault is turned into a
+  return to the fixup label (frame RIP rewrite) instead of a panic. New `probe ADDR` shell
+  command and assertions in `scripts/run-qemu.sh`.
+
 - **In-kernel installer:** `install list` enumerates the block devices (ATA primary master,
   NVMe namespace 1) and `install bofs <0|1>` writes an MBR plus a BOFS volume at LBA 2048
   with a file; `scripts/run-inkernel-install-test.sh` asserts the MBR signature, the BOFS

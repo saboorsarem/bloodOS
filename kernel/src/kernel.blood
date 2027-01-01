@@ -40,6 +40,8 @@ extern service Console {
     fn nvme_irqs() -> u64 = "bloodos_nvme_irqs"
     fn disk_capacity(dev: u64) -> u64 = "bloodos_disk_capacity"
     fn disk_select(dev: u64) -> u64 = "bloodos_disk_select"
+    fn probe_value(addr: u64) -> u64 = "bloodos_probe_value"
+    fn probe_ok() -> u64 = "bloodos_probe_ok"
 }
 
 fn out(text: str) needs { Console } {
@@ -936,6 +938,20 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
         vfs_command(line, len, mut vfs)
     } else if same_token(line, t0, "install") {
         install_cmd(line, len)
+    } else if same_token(line, t0, "probe") {
+        let addr = parse_u64(token_buff(line, len, 1))
+        let v = Console.probe_value(addr)
+        if Console.probe_ok() == 1 {
+            out("probe: read ")
+            out_u64(v)
+            out(" at ")
+            out_u64(addr)
+            out("\n")
+        } else {
+            out("probe: kernel fault recovered at ")
+            out_u64(addr)
+            out("\n")
+        }
     } else if same_token(line, t0, "nvme") {
         out("nvme: interrupts ")
         out_u64(Console.nvme_irqs())
