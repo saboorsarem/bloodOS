@@ -308,6 +308,15 @@ sector through the NVMe IO queue pair (NVM read 0x02 / NVM write 0x01) instead o
 PIO, so the same BOFS commands work on an NVMe namespace.
 `scripts/run-nvme-test.sh` attaches the partitioned image as `-device nvme,drive=nvme0`
 and asserts that `fs write` lands in the namespace image.
+
+**Completion interrupts.** After the IO queues exist, `nvme_msix_prepare` walks the PCI
+capability list for MSI-X (capability 0x11), maps the table through its BAR and points the
+first entries at vector 0x83 on this CPU (`0xFEE00000 | apic_id << 12`, data 0x83). The
+IDT gate for 0x83 is installed with the other gates and `nvme_msix_enable` sets the
+enable bit once that gate exists; the ISR just counts (`bloodos_nvme_isr`), and the IO
+completion queues are created with IEN set so the device actually raises the message. The
+command wait loop still polls the completion queue, so a missed interrupt cannot hang a
+read. The `nvme` shell command prints the interrupt count and the queue count.
 - **Shell commands:** `help`, `status`, `ticks`, `ps`, `cpus`, `work N`, `disk`, `fs ls|read|mount`, `heap`, `spawn`, `kill N`,
   `ls`, `vfs mkdir|write|read|list`, `run N` (0 hello, 1 fault, 2 spin, 3 file,
   4 nocap, 5 peek, 6 read0, 7 fork, 8 exec, 9 syscall/sysret, 10 waitfork, 11 fdops,

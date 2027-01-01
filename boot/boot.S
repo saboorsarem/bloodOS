@@ -344,6 +344,29 @@ bloodos_thread_trampoline:
 /* int 0x80 from ring 3. CPU switches to TSS.rsp0 and pushes SS,RSP,RFLAGS,CS,RIP.
  * Push a synthetic error code + vector, save all GPRs, call the C dispatcher
  * with a pointer to the frame, then restore and iretq. */
+.global isr_nvme
+isr_nvme:
+    push %rax
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    call bloodos_nvme_isr
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rax
+    iretq
+
 .global isr_kbd
 isr_kbd:
     push %rax

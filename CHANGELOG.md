@@ -39,6 +39,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **NVMe MSI-X completion interrupts + namespace identify:** PCI capability walk for
+  MSI-X, table entry programmed for vector 0x83 on the local CPU, IDT gate and enable once
+  the gate exists, IO completion queues created with IEN, ISR counting completions, and
+  Identify Namespace 1 at boot. New `nvme` shell command reports the interrupt and queue
+  counts; `scripts/run-nvme-test.sh` asserts an interrupt was counted.
+
 - **USB HID keyboard over xHCI:** PCI scan for class 0x0C0330, controller halt/reset,
   command ring + event ring + device context array, Enable Slot, Address Device,
   Evaluate Context, control transfers for the device/configuration descriptors,

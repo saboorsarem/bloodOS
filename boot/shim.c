@@ -377,9 +377,19 @@ static u32 nvme_next_q = 0;       /* rotates sectors over the two IO queue pairs
 static int nvme_cmd(u16 qid, u32 opcode, u32 nsid, u64 prp1, u32 cdw10, u32 cdw11, u32 cdw12, u32 *result);
 
 static int nvme_add_io_queue(u32 qid) {
-    if (nvme_cmd(0, 0x05, 0, (u64)nvme_iocq[qid - 1], (63u << 16) | qid, 1u, 0, 0) != 1) return 0;
+    if (nvme_cmd(0, 0x05, 0, (u64)nvme_iocq[qid - 1], (63u << 16) | qid, 1u | 2u, 0, 0) != 1) return 0;  /* PC | IEN */
     if (nvme_cmd(0, 0x01, 0, (u64)nvme_iosq[qid - 1], (63u << 16) | qid, 1u | (qid << 16), 0, 0) != 1) return 0;
     return 1;
+}
+
+static u8 pci_read8(u8 bus, u8 dev, u8 fn, u8 off) {
+    outl(0xCF8, 0x80000000u | ((u32)bus << 16) | ((u32)dev << 11) | ((u32)fn << 8) | (off & 0xFC));
+    return (u8)((inl(0xCFC) >> ((off & 3) * 8)) & 0xFF);
+}
+
+static u16 pci_read16(u8 bus, u8 dev, u8 fn, u8 off) {
+    outl(0xCF8, 0x80000000u | ((u32)bus << 16) | ((u32)dev << 11) | ((u32)fn << 8) | (off & 0xFC));
+    return (u16)((inl(0xCFC) >> ((off & 2) * 8)) & 0xFFFF);
 }
 
 static void pci_write32(u8 bus, u8 dev, u8 fn, u8 off, u32 value) {
@@ -438,7 +448,78 @@ static int nvme_sector(int write, u64 lba, const u8 *in, u8 *out) {
     return 1;
 }
 
+static void nvme_hex32(u32 v);
+static volatile u64 nvme_irq_count = 0;
+static u8 nvme_msix_cap = 0;
+static u8 nvme_msix_dev = 0;
+
+void bloodos_nvme_isr(void) { nvme_irq_count++; }
+
+u64 bloodos_nvme_irqs(void) { return nvme_irq_count; }
+
+static u32 cpuid_apic_id(void) {
+    u32 a = 1, b = 0, c = 0, d = 0;
+    __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "=c"(c), "=d"(d));
+    return (b >> 24) & 0xFFu;
+}
+
+/* Walk the PCI capability list for MSI-X and point its first table entry at
+ * vector 0x83 on this CPU. The enable bit is set once the IDT gate exists. */
+static int nvme_msix_prepare(u8 dev) {
+    u16 status = pci_read16(0, dev, 0, 0x06);
+    if ((status & 0x10u) == 0) return 0;
+    u8 cap = (u8)(pci_read8(0, dev, 0, 0x34) & 0xFCu);
+    for (u32 i = 0; i < 48u && cap >= 0x40u; i++) {
+        u8 id = pci_read8(0, dev, 0, cap);
+        if (id == 0x11u) {
+            u32 table = pci_read32(0, dev, 0, (u8)(cap + 4));
+            u32 bir = table & 7u;
+            u32 off = table & ~7u;
+            u32 bar_lo = pci_read32(0, dev, 0, (u8)(0x10 + 4 * bir));
+            u64 bar = (u64)(bar_lo & ~0xFu);
+            if (((bar_lo >> 1) & 3u) == 2u) bar |= (u64)pci_read32(0, dev, 0, (u8)(0x10 + 4 * bir + 4)) << 32;
+            if (!mmio_map(bar, 1u << 21)) return 0;
+            volatile u32 *tbl = (volatile u32 *)(bar + off);
+            for (u32 e = 0; e < 4u; e++) {
+                tbl[e * 4 + 0] = 0xFEE00000u | (cpuid_apic_id() << 12);
+                tbl[e * 4 + 1] = 0;
+                tbl[e * 4 + 2] = 0x83u;      /* vector 0x83 */
+                tbl[e * 4 + 3] = 0;          /* unmasked */
+            }
+            nvme_msix_cap = cap;
+            nvme_msix_dev = dev;
+            return 1;
+        }
+        cap = (u8)(pci_read8(0, dev, 0, (u8)(cap + 1)) & 0xFCu);
+    }
+    return 0;
+}
+
+static void nvme_msix_enable(void) {
+    if (nvme_msix_cap == 0) return;
+    u16 ctrl = pci_read16(0, nvme_msix_dev, 0, (u8)(nvme_msix_cap + 2));
+    ctrl = (u16)((ctrl | 0x8000u) & ~0x4000u);   /* enable, function mask off */
+    u32 reg = pci_read32(0, nvme_msix_dev, 0, (u8)(nvme_msix_cap + 2));
+    u32 shift = ((nvme_msix_cap + 2) & 2) * 8;
+    reg = (reg & ~(0xFFFFu << shift)) | ((u32)ctrl << shift);
+    pci_write32(0, nvme_msix_dev, 0, (u8)(nvme_msix_cap + 2), reg);
+    u16 rb = pci_read16(0, nvme_msix_dev, 0, (u8)(nvme_msix_cap + 2));
+    if ((rb & 0x8000u) != 0) {
+        bloodos_serial_puts("[nvme] msi-x enabled, vector 0x83\n");
+    } else {
+        bloodos_serial_puts("[nvme] msi-x enable failed\n");
+    }
+}
+
 static void nvme_puts(const char *text) { bloodos_serial_puts(text); }
+
+static void nvme_dec(u64 v) {
+    char buf[24];
+    int n = 0;
+    if (v == 0) { serial_putc('0'); return; }
+    while (v != 0 && n < 24) { buf[n++] = (char)('0' + (v % 10)); v /= 10; }
+    while (n > 0) serial_putc(buf[--n]);
+}
 
 static void nvme_hex32(u32 v) {
     const char *hex = "0123456789abcdef";
@@ -487,6 +568,17 @@ static void nvme_boot(void) {
     nvme_hex32((u32)bar);
     nvme_puts("\n");
 
+    /* Identify Namespace 1: NSZE (bytes 0-7) is zero when the namespace is idle. */
+    if (nvme_cmd(0, 0x06, 1, (u64)nvme_buf, 0, 0, 0, 0) == 1) {
+        u64 nsze = *(volatile u64 *)nvme_buf;
+        nvme_puts("[nvme] namespace 1 active, sectors ");
+        nvme_dec(nsze);
+        nvme_puts("\n");
+    }
+    if (nvme_msix_prepare((u8)dev)) {
+        nvme_puts("[nvme] msi-x vector 0x83 prepared\n");
+    }
+
     if (nvme_cmd(1, 0x02, 1, (u64)nvme_buf, 1u, 0, 0, 0) != 1) {
         nvme_puts("[nvme] read failed\n");
         return;
@@ -494,10 +586,13 @@ static void nvme_boot(void) {
     nvme_online = 1;
     nvme_puts("[nvme] read lba 1: ");
     if (nvme_buf[0] == 'B' && nvme_buf[1] == 'O' && nvme_buf[2] == 'F' && nvme_buf[3] == 'S') {
-        nvme_puts("BOFS ok\n");
+        nvme_puts("BOFS ok");
     } else {
-        nvme_puts("no BOFS magic\n");
+        nvme_puts("no BOFS magic");
     }
+    nvme_puts(", interrupts ");
+    nvme_dec(nvme_irq_count);
+    nvme_puts("\n");
 }
 
 
@@ -1070,6 +1165,7 @@ extern void isr_ipi(void);
 extern void isr_apitimer(void);
 extern void isr_irq14(void);
 extern void isr_kbd(void);
+extern void isr_nvme(void);
 extern u8 ap_trampoline[], ap_trampoline_end[];
 extern void isr_syscall(void);
 extern u64 bloodos_exc_table[32];
@@ -2847,6 +2943,7 @@ static void timer_init(void) {
     idt_set_gate(0x82, isr_apitimer);          /* per-CPU LAPIC timer on the APs */
     idt_set_gate(0x2E, isr_irq14);             /* primary IDE IRQ: ack and ignore */
     idt_set_gate(0x21, isr_kbd);               /* PS/2 keyboard IRQ1 */
+    idt_set_gate(0x83, isr_nvme);              /* NVMe MSI-X completion */
     struct idt_ptr idtr;
     idtr.limit = (u16)(sizeof(idt) - 1);
     idtr.base = (u64)&idt[0];
@@ -2867,6 +2964,7 @@ void bloodos_boot_init(u64 multiboot_info, u64 multiboot_magic) {
     xhci_kbd_boot();
     wrmsr(0xC0000101, (u64)&cpus[0]); /* per-CPU GS before the first timer IRQ */
     timer_init();
+    nvme_msix_enable();
     threads_init();
     user_init();
     syscall_msr_init();

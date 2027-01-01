@@ -52,7 +52,9 @@ set +e
   send 'fs read nvme-motd.txt'
   send 'fs write nvme-motd.txt written over NVMe'
   send 'fs read nvme-motd.txt'
-  sleep 2
+  sleep 1
+  send 'nvme'
+  sleep 1
 ) | timeout "$TIMEOUT" "$QEMU" "${BOOT_ARGS[@]}" -m 256M -cpu max -smp 2 \
   -drive file="$(wpath "$IMG")",if=none,id=nvme0,format=raw \
   -device nvme,serial=bloodos,drive=nvme0 \
@@ -73,6 +75,12 @@ need "fs: BOFS volume at LBA 2048, 2 file(s)"
 need "fs: nvme-motd.txt = nvme volume file"
 need "fs: wrote 17 byte(s) to nvme-motd.txt"
 need "fs: nvme-motd.txt = written over NVMe"
+need "[nvme] msi-x enabled, vector 0x83"
+if ! grep -aEq 'nvme: interrupts [1-9][0-9]*, io queues 2' "$LOG"; then
+  echo "FAIL: no MSI-X completion interrupt was counted by the kernel" >&2
+  tail -25 "$LOG" >&2
+  exit 1
+fi
 if ! grep -aq "written over NVMe" "$IMG"; then
   echo "FAIL: the NVMe write did not reach the namespace image" >&2
   exit 1

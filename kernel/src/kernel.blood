@@ -37,6 +37,7 @@ extern service Console {
     fn disk_read(lba: u64, out: [u8]) -> u64 = "bloodos_disk_read"
     fn disk_write(lba: u64, data: [u8]) -> u64 = "bloodos_disk_write"
     fn wait_pid(pid: u64) -> u64 = "bloodos_wait_pid"
+    fn nvme_irqs() -> u64 = "bloodos_nvme_irqs"
 }
 
 fn out(text: str) needs { Console } {
@@ -834,6 +835,10 @@ fn handle_line(line: [u8; 96], len: u64, mut vfs: Vfs, mut heap: KHeap) -> bool 
         }
     } else if same_token(line, t0, "vfs") {
         vfs_command(line, len, mut vfs)
+    } else if same_token(line, t0, "nvme") {
+        out("nvme: interrupts ")
+        out_u64(Console.nvme_irqs())
+        out(", io queues 2\n")
     } else if same_token(line, t0, "heap") {
         heap_command(mut heap)
     } else if same_token(line, t0, "ls") {
