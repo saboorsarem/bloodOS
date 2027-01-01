@@ -644,6 +644,247 @@ fn bofs_find_base() -> u64 needs { Console } {
 }
 
 
+// --- FAT32 writer for an EFI system partition -------------------------------
+// Lays a valid FAT32 volume down on partition 1 (LBA 2048, type 0xEF) of a disk
+// and writes a directory tree into it through Console.disk_write.
+
+fn fat_le16(mut buf: [u8; 512], o: u64, v: u64) {
+    buf[o] = (v & 255).to_u8()
+    buf[o + 1] = ((v >> 8) & 255).to_u8()
+}
+
+fn fat_le32(mut buf: [u8; 512], o: u64, v: u64) {
+    buf[o] = (v & 255).to_u8()
+    buf[o + 1] = ((v >> 8) & 255).to_u8()
+    buf[o + 2] = ((v >> 16) & 255).to_u8()
+    buf[o + 3] = ((v >> 24) & 255).to_u8()
+}
+
+fn fat_entry(mut buf: [u8; 512], slot: u64, name: [u8; 11], attr: u8, cluster: u64, size: u64) {
+    let o = slot * 32
+    let i: u64 = 0
+    while i < 11 {
+        buf[o + i] = name[i]
+        i += 1
+    }
+    buf[o + 11] = attr
+    buf[o + 20] = ((cluster >> 16) & 255).to_u8()
+    buf[o + 21] = ((cluster >> 24) & 255).to_u8()
+    buf[o + 26] = (cluster & 255).to_u8()
+    buf[o + 27] = ((cluster >> 8) & 255).to_u8()
+    buf[o + 28] = (size & 255).to_u8()
+    buf[o + 29] = ((size >> 8) & 255).to_u8()
+    buf[o + 30] = ((size >> 16) & 255).to_u8()
+    buf[o + 31] = ((size >> 24) & 255).to_u8()
+}
+
+fn fat_write(lba: u64, sec: [u8; 512]) -> bool needs { Console } {
+    let n = Console.disk_write(lba, sec[0..512])
+    n == 512
+}
+
+fn install_esp(dev: u64) needs { Console } {
+    let cap = Console.disk_capacity(dev)
+    if cap < 4096 {
+        out("install: disk missing or too small\n")
+        return
+    }
+    if Console.disk_select(dev) == 0 {
+        out("install: disk not available\n")
+        return
+    }
+    let base: u64 = 2048
+    let esp: u64 = cap - base
+    let size: u64 = esp
+    if size > 131072 {
+        size = 131072
+    }
+    let fsec: u64 = 1024
+    let dstart: u64 = 32 + 2 * fsec
+    if size < dstart + 16 {
+        out("install: disk too small for an ESP\n")
+        return
+    }
+    let clusters = size - dstart
+    out("install: formatting ESP on disk ")
+    out_u64(dev)
+    out(" (")
+    out_u64(size)
+    out(" sectors, ")
+    out_u64(clusters)
+    out(" clusters)\n")
+
+    // MBR: one partition, type 0xEF, starting at LBA 2048
+    let mbr: [u8; 512] = [0; 512]
+    mbr[446] = 0
+    mbr[447] = 254
+    mbr[448] = 255
+    mbr[449] = 255
+    mbr[450] = 239
+    mbr[451] = 254
+    mbr[452] = 255
+    mbr[453] = 255
+    fat_le32(mut mbr, 454, base)
+    fat_le32(mut mbr, 458, size)
+    mbr[510] = 85
+    mbr[511] = 170
+    if !fat_write(0, mbr) {
+        out("install: MBR write failed\n")
+        return
+    }
+
+    // boot sector / BPB
+    let bpb: [u8; 512] = [0; 512]
+    bpb[0] = 235
+    bpb[1] = 88
+    bpb[2] = 144
+    let oem: [u8; 16] = [66, 76, 79, 79, 68, 79, 83, 32, 32, 32, 32, 32, 32, 32, 32, 32]
+    let oi: u64 = 0
+    while oi < 8 {
+        bpb[3 + oi] = oem[oi]
+        oi += 1
+    }
+    fat_le16(mut bpb, 11, 512)
+    bpb[13] = 1
+    fat_le16(mut bpb, 14, 32)
+    bpb[16] = 2
+    bpb[21] = 248
+    fat_le16(mut bpb, 24, 63)
+    fat_le16(mut bpb, 26, 255)
+    fat_le32(mut bpb, 28, base)
+    fat_le32(mut bpb, 32, size)
+    fat_le32(mut bpb, 36, fsec)
+    fat_le32(mut bpb, 44, 2)
+    fat_le16(mut bpb, 48, 1)
+    fat_le16(mut bpb, 50, 6)
+    bpb[64] = 128
+    bpb[66] = 41
+    fat_le32(mut bpb, 67, 305419896)
+    let label: [u8; 16] = [66, 76, 79, 79, 68, 79, 83, 32, 32, 32, 32, 32, 32, 32, 32, 32]
+    let li: u64 = 0
+    while li < 11 {
+        bpb[71 + li] = label[li]
+        li += 1
+    }
+    let fstype: [u8; 16] = [70, 65, 84, 51, 50, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32]
+    let fi: u64 = 0
+    while fi < 8 {
+        bpb[82 + fi] = fstype[fi]
+        fi += 1
+    }
+    bpb[510] = 85
+    bpb[511] = 170
+    if !fat_write(base, bpb) {
+        out("install: boot sector write failed\n")
+        return
+    }
+    if !fat_write(base + 6, bpb) {
+        out("install: backup boot sector write failed\n")
+        return
+    }
+
+    // FSInfo
+    let fsi: [u8; 512] = [0; 512]
+    fat_le32(mut fsi, 0, 1112635228)
+    fat_le32(mut fsi, 484, 1634828386)
+    fat_le32(mut fsi, 488, clusters - 8)
+    fat_le32(mut fsi, 492, 10)
+    fsi[508] = 0
+    fsi[509] = 0
+    fsi[510] = 85
+    fsi[511] = 170
+    if !fat_write(base + 1, fsi) {
+        out("install: FSInfo write failed\n")
+        return
+    }
+    fat_write(base + 7, fsi)
+
+    // allocations: cluster 2 root, 3 EFI, 4 EFI/BOOT, 5 grub.cfg, 6 BOOT,
+    // 7 BOOT/GRUB, 8 grub.cfg copy, 9 install.txt
+    let fat0: [u8; 512] = [0; 512]
+    fat_le32(mut fat0, 0, 268435448)
+    let c: u64 = 1
+    while c <= 9 {
+        fat_le32(mut fat0, c * 4, 268435455)
+        c += 1
+    }
+    let zero: [u8; 512] = [0; 512]
+    let z: u64 = 0
+    while z < 8 {
+        fat_write(base + 32 + z, zero)
+        fat_write(base + 32 + fsec + z, zero)
+        z += 1
+    }
+    if !fat_write(base + 32, fat0) {
+        out("install: FAT write failed\n")
+        return
+    }
+    if !fat_write(base + 32 + fsec, fat0) {
+        out("install: FAT mirror write failed\n")
+        return
+    }
+
+    // directory tree
+    let n_efi: [u8; 11] = [69, 70, 73, 32, 32, 32, 32, 32, 32, 32, 32]
+    let n_boot: [u8; 11] = [66, 79, 79, 84, 32, 32, 32, 32, 32, 32, 32]
+    let n_grub: [u8; 11] = [71, 82, 85, 66, 32, 32, 32, 32, 32, 32, 32]
+    let n_cfg: [u8; 11] = [71, 82, 85, 66, 32, 32, 32, 32, 67, 70, 71]
+    let n_txt: [u8; 11] = [73, 78, 83, 84, 65, 76, 76, 32, 84, 88, 84]
+
+    let cfg: [u8; 512] = [0; 512]
+    let cfg_text: [u8; 63] = [115, 101, 116, 32, 116, 105, 109, 101, 111, 117, 116, 61, 48, 10, 109, 101, 110, 117, 101, 110, 116, 114, 121, 32, 34, 98, 108, 111, 111, 100, 79, 83, 34, 32, 123, 10, 32, 32, 32, 32, 109, 117, 108, 116, 105, 98, 111, 111, 116, 32, 47, 98, 111, 111, 116, 47, 107, 101, 114, 110, 101, 108, 46]
+    let ci: u64 = 0
+    while ci < 63 {
+        cfg[ci] = cfg_text[ci]
+        ci += 1
+    }
+    let cfg2: [u8; 512] = [0; 512]
+    let cj: u64 = 0
+    while cj < 63 {
+        cfg2[cj] = cfg_text[cj]
+        cj += 1
+    }
+    let note: [u8; 512] = [0; 512]
+    let note_text: [u8; 23] = [69, 83, 80, 32, 119, 114, 105, 116, 116, 101, 110, 32, 98, 121, 32, 98, 108, 111, 111, 100, 79, 83, 10]
+    let ni: u64 = 0
+    while ni < 23 {
+        note[ni] = note_text[ni]
+        ni += 1
+    }
+
+    let root: [u8; 512] = [0; 512]
+    fat_entry(mut root, 0, n_efi, 16, 3, 0)
+    fat_entry(mut root, 1, n_boot, 16, 6, 0)
+    fat_entry(mut root, 2, n_txt, 32, 9, 23)
+    let efi: [u8; 512] = [0; 512]
+    fat_entry(mut efi, 0, n_boot, 16, 4, 0)
+    let efiboot: [u8; 512] = [0; 512]
+    fat_entry(mut efiboot, 0, n_cfg, 32, 5, 63)
+    let bootdir: [u8; 512] = [0; 512]
+    fat_entry(mut bootdir, 0, n_grub, 16, 7, 0)
+    let grubdir: [u8; 512] = [0; 512]
+    fat_entry(mut grubdir, 0, n_cfg, 32, 8, 63)
+
+    let d0 = base + dstart
+    if !fat_write(d0, root) {
+        out("install: root directory write failed\n")
+        return
+    }
+    fat_write(d0 + 1, efi)
+    fat_write(d0 + 2, efiboot)
+    fat_write(d0 + 3, cfg)
+    fat_write(d0 + 4, bootdir)
+    fat_write(d0 + 5, grubdir)
+    fat_write(d0 + 6, cfg2)
+    if !fat_write(d0 + 7, note) {
+        out("install: file write failed\n")
+        return
+    }
+    out("install: FAT32 ESP written to disk ")
+    out_u64(dev)
+    out(" at LBA 2048: /EFI/BOOT/grub.cfg, /boot/grub/grub.cfg, /install.txt\n")
+}
+
 // In-kernel installer: enumerate block devices and lay a BOFS volume down on
 // one of them (MBR with a type 0x99 partition at LBA 2048, superblock + file).
 fn install_cmd(line: [u8; 96], len: u64) needs { Console } {
@@ -662,6 +903,15 @@ fn install_cmd(line: [u8; 96], len: u64) needs { Console } {
             }
             d += 1
         }
+        return
+    }
+    if same_token(line, sub, "esp") {
+        let dev = parse_u64(token_buff(line, len, 2))
+        if dev > 1 {
+            out("install: usage: install esp <0|1>\n")
+            return
+        }
+        install_esp(dev)
         return
     }
     if same_token(line, sub, "bofs") {
@@ -737,7 +987,7 @@ fn install_cmd(line: [u8; 96], len: u64) needs { Console } {
         out(" at LBA 2048 with install.txt\n")
         return
     }
-    out("usage: install list | install bofs <0|1>\n")
+    out("usage: install list | install bofs <0|1> | install esp <0|1>\n")
 }
 
 fn fs_cmd(line: [u8; 96], len: u64) needs { Console } {

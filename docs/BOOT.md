@@ -280,6 +280,16 @@ user-mode DHCP server and prints `net: dhcp ip 10.0.2.15/255.255.255.0 gw 10.0.2
 dns 10.0.2.3`; `net udp` resolves the gateway with ARP, sends a DNS query and waits for
 the reply. Waits are tick based (`timer_ticks`), everything is polled.
 
+### In-kernel installer
+
+`install list` enumerates the block devices, `install bofs <0|1>` writes an MBR with a
+0x99 BOFS partition at LBA 2048 and a superblock plus one file, and `install esp <0|1>`
+formats a FAT32 EFI system partition (BPB, FSInfo, two 1024-sector FATs, root cluster 2)
+and writes `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt`. The GRUB boot
+stages themselves (`BOOTX64.EFI`, `boot.img`/`core.img`) are still installed by the host
+through `tools/install-disk.sh`; the kernel has no GRUB binaries and no copy of its own
+ELF image to place on the ESP.
+
 ### USB hot-plug and hubs
 
 PORTSC connect status is checked on every poll: a disconnect disables the slot, a

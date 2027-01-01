@@ -39,6 +39,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **In-kernel FAT32 ESP writer:** `install esp <0|1>` formats partition 1 (type 0xEF at
+  LBA 2048) as FAT32 — BPB, FSInfo, two FATs, cluster allocation and a directory tree —
+  and writes `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt` through
+  `Console.disk_write`. `scripts/run-esp-install-test.sh` parses the image from the host
+  side and checks the BPB, the FAT chain and the file contents.
+
 - **IPv4, UDP and a DHCP client over the e1000:** `net dhcp` runs DISCOVER → OFFER →
   REQUEST → ACK and prints the lease (ip/mask/gw/dns); `net udp` sends a DNS query over
   UDP to the DHCP resolver and reports the reply. `scripts/run-net-test.sh` boots QEMU's
