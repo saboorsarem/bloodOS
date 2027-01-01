@@ -32,12 +32,21 @@ bash tools/make-bofs-disk.sh "$IMG" build/kernel/kernel.elf "$MOTD" > /dev/null
 send() {
   local text="$1"
   local i
+  local before
+  before=$(grep -ao 'bloodOS> ' "$LOG" 2>/dev/null | wc -l)
   for ((i = 0; i < ${#text}; i++)); do
     printf '%s' "${text:$i:1}"
     sleep 0.08
   done
   printf '\n'
-  sleep 0.8
+  local tries=0
+  while [ "$tries" -lt 80 ]; do
+    local now
+    now=$(grep -ao 'bloodOS> ' "$LOG" 2>/dev/null | wc -l)
+    if [ "${now:-0}" -gt "${before:-0}" ]; then break; fi
+    sleep 0.2
+    tries=$((tries + 1))
+  done
 }
 
 set +e
