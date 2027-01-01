@@ -188,10 +188,20 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   file creation, a block allocator and NVMe are still missing.
 - In-kernel heap backed by real page frames (a 512-byte Blood bump arena exists and
   self-tests, but kernel tables still live in fixed pools).
-- Persistent filesystem and block driver (NVMe/ATA): NVMe read/write and a partitioned BOFS
-  image now work (`tools/make-bofs-disk.sh`, `scripts/run-nvme-test.sh`); the linear framebuffer
-  console and the PS/2 keyboard (with shift and extended keys) are in place. USB HID keyboards
-  remain blocked on an xHCI driver.
+- Persistent filesystem and block driver (NVMe/ATA): NVMe read/write (MSI-X completions, active
+  namespace list) and a partitioned BOFS image now work (`tools/make-bofs-disk.sh`,
+  `scripts/run-nvme-test.sh`); the linear framebuffer console and the PS/2 keyboard (with shift
+  and extended keys) are in place.
+- USB HID keyboards over xHCI work and are polled, with PORTSC hot-plug (a re-plugged keyboard
+  comes back without a reboot) and one level of USB hub traversal
+  (`scripts/run-usb-kbd-test.sh`, `scripts/run-usb-hotplug-test.sh`, `scripts/run-usb-hub-test.sh`).
+- Framebuffer graphics primitives: a 1024×768×32 back buffer with `fb_rect`, Bresenham
+  `fb_line`, scaled text and `fb_flip` (`scripts/run-kbd-test.sh`); no GPU acceleration.
+- Networking: polled e1000 with ARP, IPv4, UDP and a DHCP client (`net dhcp`, `net udp`,
+  `scripts/run-net-test.sh`). TCP, ICMP and interrupt-driven RX are not started.
+- In-kernel installer: `install list`, `install bofs <0|1>` and `install esp <0|1>` (a FAT32
+  writer that lays down `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt`). The
+  GRUB stages themselves are still installed by `tools/install-disk.sh`; see GAP_ANALYSIS.md.
 
 **Exit criterion:** a booted kernel whose shell reports real timer ticks and switches
 between two runnable kernel tasks. **Met for kernel threads (preemptive round-robin);
