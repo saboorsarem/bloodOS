@@ -288,6 +288,21 @@ is the installer:
 - prints the dd / Rufus steps for writing the image to a USB stick. `--boot none` skips the
   bootloader and needs no root, so it also runs on Windows under Git Bash.
 
+### In-kernel installer
+
+The kernel shell can do part of the job by itself:
+
+- `install list` — enumerate block devices (disk 0 = ATA primary master, disk 1 = NVMe
+  namespace 1 when one came up) with their sector counts.
+- `install bofs <0|1>` — write an MBR whose partition 1 is type 0x99 at LBA 2048 and lay a
+  BOFS superblock plus `install.txt` at LBA 2048/2049 on the chosen disk.
+
+Installing GRUB from the kernel is out of reach for now (it needs a FAT writer and the GRUB
+core/EFI image): the host tool below supplies both through `mkfs.vfat` and `grub-install`.
+`scripts/run-inkernel-install-test.sh` boots with a blank disk, runs both commands and
+checks the image for the 0x55AA MBR signature, the BOFS magic at LBA 2048 and the file
+bytes.
+
 `scripts/run-install-test.sh` builds an image with the installer and boots it: on CI (root,
 grub tools) it boots the finished disk directly under OVMF and asserts the kernel banner;
 without those tools it boots the kernel with the image attached and asserts the BOFS volume

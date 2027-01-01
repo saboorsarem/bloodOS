@@ -91,6 +91,12 @@ jobs:
           set -euo pipefail
           sudo -E bash scripts/run-install-test.sh
 
+      - name: Boot in QEMU (in-kernel installer)
+        if: always()
+        run: |
+          set -euo pipefail
+          bash scripts/run-inkernel-install-test.sh
+
       - name: Boot in QEMU (UEFI / OVMF)
         if: always()
         run: |

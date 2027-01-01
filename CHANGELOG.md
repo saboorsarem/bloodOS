@@ -39,6 +39,12 @@ yet; version 0.1.0 remains the Phase 0 baseline.
 
 ### Added
 
+- **In-kernel installer:** `install list` enumerates the block devices (ATA primary master,
+  NVMe namespace 1) and `install bofs <0|1>` writes an MBR plus a BOFS volume at LBA 2048
+  with a file; `scripts/run-inkernel-install-test.sh` asserts the MBR signature, the BOFS
+  magic and the file bytes in the image. In-kernel GRUB installation is documented BLOCKED.
+  New boundary calls `bloodos_disk_capacity`/`bloodos_disk_select`.
+
 - **NVMe MSI-X completion interrupts + namespace identify:** PCI capability walk for
   MSI-X, table entry programmed for vector 0x83 on the local CPU, IDT gate and enable once
   the gate exists, IO completion queues created with IEN, ISR counting completions, and

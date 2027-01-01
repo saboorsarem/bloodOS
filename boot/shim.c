@@ -371,6 +371,7 @@ static u16 nvme_asq_tail = 0, nvme_acq_head = 0, nvme_acq_phase = 1;
 static u16 nvme_iosq_tail[2] = {0, 0}, nvme_iocq_head[2] = {0, 0}, nvme_iocq_phase[2] = {1, 1};
 static u32 nvme_stride = 4;
 static int nvme_online = 0;
+static u64 nvme_nsze = 0;
 static u32 nvme_next_q = 0;       /* rotates sectors over the two IO queue pairs */
 #define NVME_IO_QUEUES 2
 
@@ -571,6 +572,7 @@ static void nvme_boot(void) {
     /* Identify Namespace 1: NSZE (bytes 0-7) is zero when the namespace is idle. */
     if (nvme_cmd(0, 0x06, 1, (u64)nvme_buf, 0, 0, 0, 0) == 1) {
         u64 nsze = *(volatile u64 *)nvme_buf;
+        nvme_nsze = nsze;
         nvme_puts("[nvme] namespace 1 active, sectors ");
         nvme_dec(nsze);
         nvme_puts("\n");
@@ -1931,12 +1933,51 @@ static int ata_wait(u8 want_drq) {
     return 1;
 }
 
+static u64 disk_dev = 0;    /* 0 = auto, 1 = NVMe namespace 1, 2 = ATA primary master */
+
+static u64 ata_identify_sectors(void) {
+    if (ata_wait(0)) return 0;
+    outb(0x1F6, 0xE0);
+    outb(0x1F2, 0);
+    outb(0x1F3, 0);
+    outb(0x1F4, 0);
+    outb(0x1F5, 0);
+    outb(0x1F7, 0xEC);                   /* IDENTIFY DEVICE */
+    for (int i = 0; i < 4; i++) (void)inb(0x3F6);
+    if (ata_wait(1)) return 0;
+    u16 w[256];
+    for (u32 i = 0; i < 256; i++) w[i] = inw(0x1F0);
+    return (u64)w[60] | ((u64)w[61] << 16);
+}
+
+u64 bloodos_disk_capacity(u64 dev) {
+    if (dev == 1) return nvme_nsze;
+    if (dev == 0) return ata_identify_sectors();
+    return 0;
+}
+
+u64 bloodos_disk_select(u64 dev) {
+    if (dev == 0) { disk_dev = 2; return 1; }
+    if (dev == 1) {
+        if (!nvme_online) return 0;
+        disk_dev = 1;
+        return 1;
+    }
+    return 0;
+}
+
+static int disk_use_nvme(void) {
+    if (disk_dev == 1) return nvme_online;
+    if (disk_dev == 2) return 0;
+    return nvme_online;
+}
+
 u64 bloodos_disk_read(u64 lba, u8 *out, u64 cap) {
     if (out == 0 || cap < 512 || lba > 0x0FFFFFFFULL) return (u64)-1;
     u64 lockf;
     spin_lock_irqsave(&disk_lock, &lockf);
     u64 rc = 0;
-    if (nvme_online) {
+    if (disk_use_nvme()) {
         rc = nvme_sector(0, lba, 0, out) ? 512 : (u64)-1;
         spin_unlock_irqrestore(&disk_lock, lockf);
         return rc;
@@ -1969,7 +2010,7 @@ u64 bloodos_disk_write(u64 lba, const u8 *in, u64 len) {
     u64 lockf;
     spin_lock_irqsave(&disk_lock, &lockf);
     u64 rc = 0;
-    if (nvme_online) {
+    if (disk_use_nvme()) {
         rc = nvme_sector(1, lba, in, 0) ? 512 : (u64)-1;
         spin_unlock_irqrestore(&disk_lock, lockf);
         return rc;
