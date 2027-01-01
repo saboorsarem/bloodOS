@@ -19,7 +19,7 @@ if [ -z "$TARGET" ]; then
   fi
 fi
 LOG="$ROOT/build/kernel/qemu.log"
-TIMEOUT="${QEMU_TIMEOUT:-180}"
+TIMEOUT="${QEMU_TIMEOUT:-300}"
 
 wpath() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
@@ -64,7 +64,7 @@ send() {
   local i
   for ((i = 0; i < ${#text}; i++)); do
     printf '%s' "${text:$i:1}"
-    sleep 0.05
+    sleep 0.04
   done
   printf '\n'
   sleep 0.3
