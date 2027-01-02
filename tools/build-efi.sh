@@ -16,5 +16,6 @@ mkdir -p "$OUT"
 "$CC" --target=x86_64-unknown-windows -ffreestanding -fno-stack-protector \
   -mno-red-zone -fshort-wchar -O2 -fuse-ld=lld -nostdlib \
   -Wl,/subsystem:efi_application -Wl,/entry:efi_main -Wl,/nodefaultlib \
-  -o "$(wpath "$OUT/BOOTX64.EFI")" "$(wpath "$ROOT/boot/efi/loader.c")"
+  -o "$(wpath "$OUT/BOOTX64.EFI")" \
+  "$(wpath "$ROOT/boot/efi/loader.c")" "$(wpath "$ROOT/boot/efi/jump.S")"
 ls -l "$OUT/BOOTX64.EFI"

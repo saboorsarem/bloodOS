@@ -204,6 +204,12 @@ This phase is a compatibility target, not a goal in itself: implementing a sysca
   reassembly and ICMP error handling — `scripts/run-net-test.sh`, `scripts/run-tcp-test.sh`,
   `scripts/run-tcp-listen-test.sh`, `scripts/run-tcp-multi-test.sh` and
   `scripts/run-tcp-backlog-test.sh`. TX completion is still polled.
+- In-tree UEFI loader: `boot/efi/loader.c` + `boot/efi/jump.S` build into `\EFI\BOOT\BOOTX64.EFI`,
+  read `\EFI\BOOT\KERNEL.ELF` from the same ESP, copy its `PT_LOAD` segments to their linked
+  physical addresses, hand it a multiboot block and drop to 32-bit protected mode to enter the
+  kernel entry point; `scripts/boot-efi-loader-test.sh` boots it under OVMF and requires the
+  kernel's `Hello from bloodOS!` banner. The multiboot block carries no memory map or RSDP yet,
+  so that path reports no MADT.
 - In-kernel installer: `install list`, `install bofs <0|1>` and `install esp <0|1>` (a FAT32
   writer that lays down `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt`). The
   GRUB stages themselves are still installed by `tools/install-disk.sh`; see GAP_ANALYSIS.md.

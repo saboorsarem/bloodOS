@@ -14,7 +14,11 @@ QEMU="${QEMU:-qemu-system-x86_64}"
 wpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 bash tools/build-efi.sh > /dev/null
-"$PY" tools/make-efi-esp.py "$(wpath "$IMG")" 70 "EFI\\BOOT\\BOOTX64.EFI=$(wpath build/efi/BOOTX64.EFI)" > /dev/null
+if [ ! -f build/kernel/kernel.elf ]; then
+  echo "FAIL: build/kernel/kernel.elf not found (run tools/build-kernel.sh first)" >&2
+  exit 1
+fi
+"$PY" tools/make-efi-esp.py "$(wpath "$IMG")" 70 "EFI\\BOOT\\BOOTX64.EFI=$(wpath build/efi/BOOTX64.EFI)" "EFI\\BOOT\\KERNEL.ELF=$(wpath build/kernel/kernel.elf)" > /dev/null
 
 QEMU_DIR="$(dirname "$(command -v "$QEMU" 2>/dev/null || echo /nonexistent/qemu)")"
 FIRMWARE=""
@@ -42,9 +46,14 @@ timeout "$TIMEOUT" "$QEMU" \
   -serial stdio -display none -no-reboot -monitor none > "$LOG" 2>&1
 set -e
 
-if ! grep -aq "bloodOS EFI loader here" "$LOG"; then
+if ! grep -aq "bloodOS EFI loader starting" "$LOG"; then
   echo "FAIL: OVMF did not run the in-tree EFI loader" >&2
   tr -d '\000' < "$LOG" | tail -15 >&2
   exit 1
 fi
-echo "ok - the in-tree UEFI loader was built as a PE32+ with .reloc, loaded from a FAT32 ESP and run by OVMF"
+if ! grep -aq "Hello from bloodOS!" "$LOG"; then
+  echo "FAIL: the loader did not hand off to the Blood kernel" >&2
+  tr -d '\000' < "$LOG" | tail -15 >&2
+  exit 1
+fi
+echo "ok - the in-tree UEFI loader loaded kernel.elf from the ESP and started the Blood kernel under OVMF"

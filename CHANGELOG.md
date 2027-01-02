@@ -17,16 +17,18 @@ yet; version 0.1.0 remains the Phase 0 baseline.
   frame was still in flight) and the TXDW interrupt is unmasked and counted in
   the ISR alongside the receive interrupts. `net_tx` still waits for the
   descriptor's DD bit before returning, so completion is polled per frame.
-- An in-tree UEFI loader (`boot/efi/loader.c`) is now built and booted in a QEMU
-  test: `tools/build-efi.sh` compiles it to a PE32+ EFI application with
-  `clang --target=x86_64-unknown-windows -fuse-ld=lld`, `tools/make-efi-esp.py`
-  lays down a FAT32 ESP holding it as `\EFI\BOOT\BOOTX64.EFI`, and
-  `scripts/boot-efi-loader-test.sh` boots that image under OVMF and checks the
-  loader's ConOut banner. This also pins down why the earlier attempts fell
-  through to the next boot option: the image needs a `.reloc` directory, and the
-  ESP must be a FAT32 volume with enough clusters — on a small image OVMF prints
-  `failed to load Boot0002 "UEFI QEMU HARDDISK": Not Found` and skips it. The
-  loader only prints and halts; loading the kernel ELF is not done yet.
+- The in-tree UEFI loader (`boot/efi/loader.c` + `boot/efi/jump.S`) now boots
+  the Blood kernel: it reads `\EFI\BOOT\KERNEL.ELF` from the ESP through
+  `EFI_LOADED_IMAGE_PROTOCOL` → `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`, copies the
+  ELF64 `PT_LOAD` segments to their linked physical addresses (leaving the 28 MB
+  `.bss` to the kernel stub, since `allocate_pages(AllocateAddress)` for it fails
+  under OVMF), hands the kernel a zeroed multiboot block with magic `0x2BADB002`,
+  exits boot services and — in `jump.S` — switches back to 32-bit protected mode
+  with paging off before jumping to `e_entry`. Parameter passing follows the MS
+  x64 ABI (`rcx`/`rdx`/`r8`), as the loader is a Windows PE target.
+  `scripts/boot-efi-loader-test.sh` now requires the loader banner and the
+  kernel's own `Hello from bloodOS!` under OVMF. The hand-off block carries no
+  memory map or RSDP yet, so that path boots a single CPU.
 - The in-kernel FAT32 ESP writer now emits long-file-name entries: a
   `fat_checksum` over the 8.3 short name and `fat_lfn_entry` for the 13-character
   UTF-16 chunks, used for a `bloodOS notes.txt` file in the root directory

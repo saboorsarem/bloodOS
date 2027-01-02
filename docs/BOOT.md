@@ -288,27 +288,41 @@ formats a FAT32 EFI system partition (BPB, FSInfo, two 1024-sector FATs, root cl
 and writes `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg` and `/install.txt`. The GRUB boot
 stages themselves (`BOOTX64.EFI`, `boot.img`/`core.img`) are still installed by the host
 through `tools/install-disk.sh`; the kernel has no GRUB binaries and no copy of its own
-ELF image to place on the ESP. The host tools remain the supported install path and the GRUB
+ELF image to place on the ESP (the in-tree loader below boots from a host-built ESP with the
+kernel ELF next to it). The host tools remain the supported install path and the GRUB
 stages are still installed by them.
 
-### In-tree UEFI loader (boot/efi/loader.c)
+### In-tree UEFI loader (boot/efi/loader.c + boot/efi/jump.S)
 
-`tools/build-efi.sh` builds `boot/efi/loader.c` into a PE32+ EFI application
-(`clang --target=x86_64-unknown-windows -fuse-ld=lld`, `/subsystem:efi_application`,
+`tools/build-efi.sh` builds `boot/efi/loader.c` with `boot/efi/jump.S` into a PE32+ EFI
+application (`clang --target=x86_64-unknown-windows -fuse-ld=lld`, `/subsystem:efi_application`,
 `/entry:efi_main`), `tools/make-efi-esp.py` lays down a FAT32 ESP holding it as
-`\EFI\BOOT\BOOTX64.EFI`, and `scripts/boot-efi-loader-test.sh` boots that image under OVMF.
-The loader prints through `EFI_SYSTEM_TABLE->ConOut` and halts; it does not load the kernel yet.
+`\EFI\BOOT\BOOTX64.EFI` together with `\EFI\BOOT\KERNEL.ELF`, and
+`scripts/boot-efi-loader-test.sh` boots that image under OVMF. This is a real loader now:
 
-Two things make OVMF run a hand-built image, and both were the reason the earlier attempts
-"fell through to the next boot option":
+- it reads `\EFI\BOOT\KERNEL.ELF` through `EFI_LOADED_IMAGE_PROTOCOL` → `device_handle` →
+  `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` → `open_volume`/`open`/`read` into a static 2 MiB buffer and
+  prints `bloodOS EFI loader loaded the kernel ELF`;
+- `elf_parse` collects the ELF64 `PT_LOAD` segments; `elf_copy` copies only `p_filesz` bytes to
+  each segment's linked physical address (0x100000 upward). The 28 MB `.bss` segment at
+  0x155000 is left alone because `allocate_pages(AllocateAddress)` for it fails under OVMF (the
+  UEFI memory hole below 8 MiB cannot hold it) — the kernel's own stub zeroes `__bss_start`.
+- a zeroed 32-entry `multiboot_info` is passed with magic `0x2BADB002`; with the framebuffer
+  flag clear the kernel programs Bochs VBE itself, and it reports `no MADT: single CPU only`
+  because the block carries no RSDP or memory map yet;
+- `efi_jump_to_kernel` (`jump.S`) does the mode switch: a far return from 64-bit long mode into
+  the 32-bit code selector, then paging off, `EFER.LME` off, PAE off, `cr3` zeroed, `esp`
+  set to 0x90000, `EAX` = magic, `EBX` = multiboot info and `jmp *entry`. All firmware calls
+  (the ConOut banner, the file read, `exit_boot_services`) happen before that jump; a ConOut
+  call after `exit_boot_services` faults (`#UD` at RIP 0xB0001).
 
-- **A `.reloc` directory.** A PE image without one is not executed. A `volatile` table of
-  function pointers in the image forces a real `.reloc` (data directory 5).
-- **A FAT32 volume with enough clusters.** `make-efi-esp.py` builds the volume by hand; with a
-  small image (a few MB, below the 65525-cluster FAT32 threshold) OVMF prints
-  `failed to load Boot0002 "UEFI QEMU HARDDISK": Not Found` and moves on to the next boot
-  option even though the file is there. 70 MB works, which is also what the kernel's own
-  `install esp` writer produces.
+The same three things that broke the earlier attempts still matter: the image needs a `.reloc`
+directory (a `volatile` table of function pointers forces data directory 5), the ESP must be a
+FAT32 volume with enough clusters (70 MB; a small volume makes OVMF print
+`failed to load Boot0002 "UEFI QEMU HARDDISK": Not Found` and fall through to the next boot
+option), and — because the loader is a Windows PE target — the arguments follow the MS x64 ABI
+(`rcx`/`rdx`/`r8`). Reading them from the SysV slots (`rdi`/`rsi`/`rdx`) jumped into garbage,
+which showed up as one stray byte on COM1 and no kernel output.
 
 ### TCP
 
